@@ -4,7 +4,6 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { PageHeader } from "../_components/page-header";
 import { useAuth } from "../../src/hooks/useAuth";
-import { isSupabaseConfigured, supabase } from "../../src/lib/supabaseClient";
 
 const preferences = [
   { label: "Thème", value: "Clair pastel", tone: "bg-violet-100 text-violet-700" },
@@ -24,42 +23,22 @@ const stats = [
 
 export default function ProfilPage() {
   const router = useRouter();
-  const { user, profile, signOut, isDemoMode } = useAuth();
-  const [repairMessage, setRepairMessage] = useState<string | null>(null);
-  const [repairLoading, setRepairLoading] = useState(false);
+  const { user, profile, signOut, profileLoading, repairProfile } = useAuth();
+  const [repairRequested, setRepairRequested] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
 
-  const displayName = profile?.display_name ?? "Stéphane";
-  const email = profile?.email ?? "stephane@example.com";
-  const createdAt = profile?.created_at
-    ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(new Date(profile.created_at))
-    : "Compte de démonstration";
+  const displayName = profile?.displayName || user?.displayName || "Mon profil";
+  const email = profile?.email ?? user?.email;
+  const createdAt = profile?.createdAt.toDate();
 
   const handleSignOut = async () => {
-    await signOut();
-    router.push("/login");
-    router.refresh();
-  };
-
-  const handleRepairProfile = async () => {
-    if (!user || !isSupabaseConfigured || !supabase) return;
-    setRepairLoading(true);
-    setRepairMessage(null);
-
-    const displayName = user.user_metadata?.display_name ?? user.email?.split("@")[0] ?? "Utilisateur";
-    const { error } = await supabase.from("profiles").upsert({
-      id: user.id,
-      email: user.email ?? "",
-      display_name: displayName,
-    });
-
-    if (error) {
-      setRepairMessage("Impossible de créer le profil. Vérifiez la configuration Supabase.");
-    } else {
-      setRepairMessage("Profil créé ou réparé avec succès.");
-      router.refresh();
+    setSignOutError(false);
+    try {
+      await signOut();
+      router.replace("/login");
+    } catch {
+      setSignOutError(true);
     }
-
-    setRepairLoading(false);
   };
 
   return (
@@ -90,14 +69,16 @@ export default function ProfilPage() {
                   </span>
                   <div>
                     <h2 className="text-2xl font-semibold text-slate-900">{displayName}</h2>
-                    <p className="mt-1 text-sm text-slate-500">Administrateur du groupe Maison</p>
+                    <p className="mt-1 text-sm text-slate-500">Compte A-Genda</p>
                   </div>
                 </div>
 
                 <div className="rounded-3xl bg-violet-50 px-4 py-3">
                   <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-500">Email</p>
                   <p className="mt-1 text-sm font-semibold text-slate-700">{email}</p>
-                  <p className="mt-2 text-xs text-slate-500">Créé le {createdAt}</p>
+                  {createdAt ? (
+                    <p className="mt-2 text-xs text-slate-500">Créé le {new Intl.DateTimeFormat("fr-FR", { dateStyle: "long" }).format(createdAt)}</p>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -109,26 +90,30 @@ export default function ProfilPage() {
                     Profil à initialiser
                   </p>
                   <h3 className="mt-2 text-xl font-semibold text-slate-900">
-                    Votre compte est connecté, mais votre profil n&apos;est pas encore créé.
+                    {profileLoading ? "Chargement de votre profil..." : "Votre profil Firestore est indisponible."}
                   </h3>
                   <p className="mt-2 text-sm text-slate-600">
                     Vous pouvez créer ou réparer le profil maintenant sans quitter A-Genda.
                   </p>
                   <button
-                    onClick={handleRepairProfile}
-                    disabled={repairLoading}
+                    onClick={() => {
+                      setRepairRequested(true);
+                      repairProfile();
+                    }}
+                    disabled={profileLoading}
                     className="mt-4 rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200 transition hover:bg-violet-700 disabled:cursor-not-allowed disabled:opacity-70"
                   >
-                    {repairLoading ? "Réparation..." : "Créer / réparer mon profil"}
+                    Créer / réparer mon profil
                   </button>
-                  {repairMessage ? (
-                    <p className="mt-3 rounded-2xl bg-white px-4 py-3 text-sm text-slate-700 shadow-sm">
-                      {repairMessage}
+                  {repairRequested && !profileLoading ? (
+                    <p role="alert" className="mt-3 rounded-2xl bg-white px-4 py-3 text-sm text-slate-700 shadow-sm">
+                      Impossible de charger le profil. Vérifiez la connexion et les règles Firestore.
                     </p>
                   ) : null}
                 </div>
               </div>
             ) : null}
+            {repairRequested && profile ? <p role="status" className="text-sm text-emerald-700">Profil disponible.</p> : null}
 
             <div className="grid gap-4 md:grid-cols-2">
               {preferences.map((item) => (
@@ -151,7 +136,7 @@ export default function ProfilPage() {
               <div className="mb-4 flex items-center justify-between">
                 <div>
                   <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">
-                    Statistiques familiales
+                    Statistiques familiales · Démo
                   </p>
                   <h3 className="mt-2 text-xl font-semibold text-slate-900">Vue rapide</h3>
                 </div>
@@ -173,6 +158,7 @@ export default function ProfilPage() {
                   </div>
                 ))}
               </div>
+              {signOutError ? <p role="alert" className="mt-3 text-sm text-rose-700">Déconnexion impossible. Réessayez.</p> : null}
             </article>
 
             <article className="glass-card p-5 md:p-6">
@@ -206,22 +192,15 @@ export default function ProfilPage() {
                 <div>
                   <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">Connexion</p>
                   <h3 className="mt-2 text-xl font-semibold text-slate-900">
-                    {isDemoMode ? "Mode démo" : "Connecté à Supabase"}
+                    Connecté à Firebase
                   </h3>
                 </div>
-                <span
-                  className={[
-                    "rounded-full px-3 py-2 text-xs font-semibold",
-                    isDemoMode ? "bg-slate-100 text-slate-600" : "bg-emerald-100 text-emerald-700",
-                  ].join(" ")}
-                >
-                  {isDemoMode ? "Hors ligne" : "En ligne"}
+                <span className="rounded-full bg-emerald-100 px-3 py-2 text-xs font-semibold text-emerald-700">
+                  E-mail vérifié
                 </span>
               </div>
               <p className="mt-3 text-sm text-slate-500">
-                {isDemoMode
-                  ? "L'interface continue d'utiliser les données mockées tant que la base n'est pas branchée."
-                  : "Votre session Supabase est active et les données peuvent être synchronisées."}
+                Agenda, Menus, Courses, Ménage et Groupes affichent des données de démonstration.
               </p>
             </article>
           </aside>

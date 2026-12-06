@@ -1,5 +1,6 @@
- "use client";
+"use client";
 
+import Link from "next/link";
 import { PageHeader } from "./_components/page-header";
 import { useAuth } from "../src/hooks/useAuth";
 
@@ -27,15 +28,16 @@ const weekHighlights = [
 const quickActions = ["Ajouter un événement", "Ajouter un repas", "Ajouter un article", "Ajouter une tâche"];
 
 export default function HomePage() {
-  const { user, profile, isDemoMode } = useAuth();
-  const showAuthCard = !user;
+  const { user, emailVerified, profile } = useAuth();
+  const showAuthCard = !emailVerified;
+  const displayName = profile?.displayName || user?.displayName;
 
   return (
     <main className="min-h-screen px-4 py-4 text-slate-900 sm:px-6 lg:px-8 lg:py-6">
       <div className="mx-auto max-w-7xl space-y-6 pb-24 lg:pb-0">
         <PageHeader
-          title="Bonjour Stéphane"
-          subtitle="Voici l'organisation de la famille aujourd'hui"
+          title={displayName ? `Bonjour ${displayName}` : "Bienvenue sur A-Genda"}
+          subtitle="Aperçu de démonstration de l’organisation familiale"
           action={
             <button className="inline-flex items-center justify-center rounded-2xl bg-violet-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200 transition duration-200 hover:-translate-y-0.5 hover:bg-violet-500 hover:shadow-xl">
               Ajouter un événement
@@ -50,20 +52,18 @@ export default function HomePage() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">Connectez votre famille</p>
-                    <h2 className="mt-2 text-2xl font-semibold text-slate-900">Synchronisez les calendriers et les tâches</h2>
+                    <h2 className="mt-2 text-2xl font-semibold text-slate-900">Accédez à votre compte A-Genda</h2>
                     <p className="mt-2 text-sm text-slate-500">
-                      {isDemoMode
-                        ? "Le mode démo reste actif, mais vous pouvez déjà préparer votre espace Supabase."
-                        : "Créez un compte pour commencer à partager les informations de la famille."}
+                      {user ? "Vérifiez votre adresse e-mail, puis reconnectez-vous." : "Créez un compte pour accéder à votre profil et aux modules de démonstration."}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
-                    <a href="/login" className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-100">
+                    <Link href="/login" className="rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-slate-700 shadow-sm ring-1 ring-slate-100">
                       Se connecter
-                    </a>
-                    <a href="/register" className="rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200">
+                    </Link>
+                    <Link href="/register" className="rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200">
                       Créer un compte
-                    </a>
+                    </Link>
                   </div>
                 </div>
               </article>
@@ -72,12 +72,12 @@ export default function HomePage() {
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">Mon profil</p>
-                    <h2 className="mt-2 text-2xl font-semibold text-slate-900">{profile?.display_name ?? "Stéphane"}</h2>
-                    <p className="mt-1 text-sm text-slate-500">{profile?.email ?? "stephane@example.com"}</p>
+                    <h2 className="mt-2 text-2xl font-semibold text-slate-900">{displayName || "Mon compte"}</h2>
+                    <p className="mt-1 text-sm text-slate-500">{profile?.email ?? user?.email}</p>
                   </div>
-                  <a href="/profil" className="rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200">
+                  <Link href="/profil" className="rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200">
                     Ouvrir le profil
-                  </a>
+                  </Link>
                 </div>
               </article>
             )}

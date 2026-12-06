@@ -3,10 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
-import { supabase, isSupabaseConfigured } from "../../src/lib/supabaseClient";
+import { sendEmailVerification, signInWithEmailAndPassword } from "firebase/auth";
+import { useAuth } from "../../src/hooks/useAuth";
+import { getFirebase } from "../../src/lib/firebase";
+import { firebaseAuthError } from "../../src/lib/firebaseErrors";
 
 export default function LoginPage() {
   const router = useRouter();
+  const { user, emailVerified } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -19,22 +23,61 @@ export default function LoginPage() {
     setSuccess(null);
     setLoading(true);
 
-    if (!supabase || !isSupabaseConfigured) {
-      setSuccess("Mode démo actif. Configure Supabase pour se connecter.");
-      setLoading(false);
-      return;
-    }
+    try {
+      const firebase = getFirebase();
+      if (!firebase) {
+        setError("Firebase n’est pas configuré. L’accueil de démonstration reste accessible.");
+        return;
+      }
 
-    const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
-    if (signInError) {
-      setError(signInError.message);
-      setLoading(false);
-      return;
-    }
+      const { user } = await signInWithEmailAndPassword(firebase.auth, email.trim(), password);
+      if (!user.emailVerified) {
+        setError("Vérifiez votre adresse e-mail, puis reconnectez-vous.");
+        return;
+      }
 
-    setSuccess("Connexion réussie.");
-    router.push("/");
-    router.refresh();
+      setSuccess("Connexion réussie.");
+      router.replace("/");
+    } catch (error) {
+      setError(firebaseAuthError(error, "Impossible de se connecter."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!user || user.emailVerified) return;
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await sendEmailVerification(user);
+      setSuccess(`E-mail de vérification renvoyé à ${user.email}.`);
+    } catch (error) {
+      setError(firebaseAuthError(error, "Impossible de renvoyer l’e-mail de vérification."));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const checkVerification = async () => {
+    if (!user) return;
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await user.reload();
+      if (!user.emailVerified) {
+        setError("L’adresse n’est pas encore vérifiée. Ouvrez le lien reçu par e-mail.");
+        return;
+      }
+      await user.getIdToken(true);
+      router.replace("/");
+    } catch (error) {
+      setError(firebaseAuthError(error, "Impossible de vérifier l’état de votre adresse e-mail."));
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -51,6 +94,7 @@ export default function LoginPage() {
             <span className="text-sm font-semibold text-slate-700">Email</span>
             <input
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(event) => setEmail(event.target.value)}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-violet-300 focus:bg-white focus:ring-4 focus:ring-violet-100"
@@ -62,6 +106,7 @@ export default function LoginPage() {
             <span className="text-sm font-semibold text-slate-700">Mot de passe</span>
             <input
               type="password"
+              autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
               className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none transition focus:border-violet-300 focus:bg-white focus:ring-4 focus:ring-violet-100"
@@ -69,8 +114,8 @@ export default function LoginPage() {
             />
           </label>
 
-          {error ? <p className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
-          {success ? <p className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</p> : null}
+          {error ? <p role="alert" className="rounded-2xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+          {success ? <p role="status" className="rounded-2xl bg-emerald-50 px-4 py-3 text-sm text-emerald-700">{success}</p> : null}
 
           <button
             type="submit"
@@ -80,6 +125,17 @@ export default function LoginPage() {
             {loading ? "Connexion..." : "Se connecter"}
           </button>
         </form>
+
+        {user && !emailVerified ? (
+          <div className="mt-4 flex flex-wrap justify-center gap-3 text-sm font-semibold text-violet-700">
+            <button type="button" disabled={loading} onClick={checkVerification} className="disabled:opacity-70">
+              J’ai vérifié mon e-mail
+            </button>
+            <button type="button" disabled={loading} onClick={resendVerification} className="disabled:opacity-70">
+              Renvoyer le lien
+            </button>
+          </div>
+        ) : null}
 
         <div className="mt-4 text-center text-sm text-slate-500">
           Nouveau ici ?{" "}

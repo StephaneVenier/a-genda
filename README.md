@@ -1,36 +1,32 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# A-Genda
 
-## Getting Started
+Application familiale Next.js avec Firebase Authentication et Cloud Firestore.
 
-First, run the development server:
+## Configuration locale
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+1. Dans la console Firebase du projet `a-genda-be3d9`, enregistrez une application Web dans les paramètres du projet et récupérez sa configuration SDK.
+2. Créez `.env.local` à partir de `.env.example` et renseignez les six variables avec cette configuration Web. Gardez `.env.local` hors de Git et utilisez uniquement la configuration publique du SDK Web.
+3. Dans **Authentication > Méthode de connexion**, activez **E-mail/Mot de passe**. Vérifiez le modèle de vérification d’adresse e-mail et les domaines autorisés pour vos environnements.
+4. Créez la base Cloud Firestore par défaut en mode production, puis publiez les règles ci-dessous.
+5. Lancez `npm ci`, puis `npm run dev`. Sous PowerShell, utilisez `npm.cmd` si nécessaire.
+
+## Déploiement Firestore
+
+Avec la [CLI Firebase](https://firebase.google.com/docs/cli), authentifiez-vous et ciblez explicitement le projet A-Genda.
+
+```sh
+firebase login
+firebase deploy --only firestore:rules,firestore:indexes --project a-genda-be3d9
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Cette commande publie les règles et la configuration des index versionnées. Vérifiez d’abord les règles et les index existants du projet si la base est déjà utilisée. Les règles autorisent uniquement la lecture, la création et la modification par leur propriétaire des documents `users/{uid}`. Les autres collections sont fermées.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Déploiement Vercel
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Ajoutez les six variables `NEXT_PUBLIC_FIREBASE_*` définies dans `.env.example` aux environnements Vercel concernés, puis redéployez pour qu’elles soient intégrées au build. Les anciennes variables Supabase peuvent être retirées de Vercel. Vérifiez l’inscription, l’e-mail de confirmation, la reconnexion, le document `users/{uid}` et la déconnexion.
 
-## Learn More
+## Données de démonstration
 
-To learn more about Next.js, take a look at the following resources:
+L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses, Ménage et Groupes conservent leurs données fictives derrière la connexion avec e-mail vérifié. Les statistiques et préférences affichées dans Profil restent des exemples. Firebase gère l’identité et le document de profil.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Les anciens comptes Supabase doivent s’inscrire à nouveau. Les migrations SQL historiques se trouvent sous `docs/archive/supabase`.

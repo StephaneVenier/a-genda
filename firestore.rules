@@ -1,0 +1,33 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{uid} {
+      function isOwner() {
+        return request.auth != null && request.auth.uid == uid;
+      }
+
+      function validProfile() {
+        let data = request.resource.data;
+        return data.keys().hasOnly(['uid', 'email', 'displayName', 'avatarUrl', 'createdAt', 'updatedAt'])
+          && data.uid == uid
+          && data.email is string
+          && data.email == request.auth.token.email
+          && data.displayName is string
+          && data.displayName.size() > 0
+          && data.displayName.size() <= 120
+          && (data.avatarUrl == null || data.avatarUrl is string)
+          && data.createdAt is timestamp
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isOwner();
+      allow create: if isOwner() && validProfile() && request.resource.data.createdAt == request.time;
+      allow update: if isOwner() && resource.data.uid == uid && validProfile()
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,94 +1,113 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import type { User } from "@supabase/supabase-js";
-import { isSupabaseConfigured, supabase } from "../lib/supabaseClient";
-import type { UserProfile } from "../types/database";
+import { createContext, useContext, useEffect, useState } from "react";
+import { onAuthStateChanged, onIdTokenChanged, signOut as firebaseSignOut } from "firebase/auth";
+import type { User } from "firebase/auth";
+import { getFirebase } from "../lib/firebase";
+import { ensureProfile } from "../services/profiles";
+import type { UserProfile } from "../services/profiles";
 
 type AuthContextValue = {
   user: User | null;
+  emailVerified: boolean;
   profile: UserProfile | null;
   loading: boolean;
-  isDemoMode: boolean;
-  hasProfile: boolean;
+  profileLoading: boolean;
   isProfileReady: boolean;
+  repairProfile: () => void;
   signOut: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [session, setSession] = useState<{ user: User | null; emailVerified: boolean }>({
+    user: null,
+    emailVerified: false,
+  });
+  const { user, emailVerified } = session;
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileLoading, setProfileLoading] = useState(false);
+  const [profileAttempt, setProfileAttempt] = useState(0);
 
   useEffect(() => {
-    if (!supabase || !isSupabaseConfigured) {
-      setLoading(false);
-      return;
-    }
-
     let active = true;
+    let unsubscribe: (() => void) | undefined;
+    let unsubscribeToken: (() => void) | undefined;
 
-    const client = supabase;
-
-    const loadProfile = async (nextUser: User | null) => {
-      setUser(nextUser);
-
-      if (!nextUser) {
-        setProfile(null);
-        return;
-      }
-
-      const { data, error } = await client.from("profiles").select("*").eq("id", nextUser.id).maybeSingle();
+    // Defer initialization to the browser, including during prerendering.
+    void Promise.resolve().then(() => {
       if (!active) return;
-
-      if (error) {
-        setProfile(null);
+      const firebase = getFirebase();
+      if (!firebase) {
+        setLoading(false);
         return;
       }
 
-      setProfile((data as UserProfile | null) ?? null);
-    };
-
-    client.auth
-      .getSession()
-      .then(async ({ data }) => {
-        await loadProfile(data.session?.user ?? null);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+      const updateSession = (currentUser: User | null) => {
+        setSession({ user: currentUser, emailVerified: Boolean(currentUser?.emailVerified) });
+      };
+      unsubscribe = onAuthStateChanged(firebase.auth, (currentUser) => {
+        updateSession(currentUser);
+        setLoading(false);
       });
-
-    const { data: subscription } = client.auth.onAuthStateChange(async (_event, session) => {
-      setLoading(true);
-      await loadProfile(session?.user ?? null);
+      // Verification can change the token while the signed-in UID stays the same.
+      unsubscribeToken = onIdTokenChanged(firebase.auth, updateSession);
+    }).catch(() => {
       if (active) setLoading(false);
     });
 
     return () => {
       active = false;
-      subscription.subscription.unsubscribe();
+      unsubscribe?.();
+      unsubscribeToken?.();
     };
   }, []);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
-      user,
-      profile,
-      loading,
-      isDemoMode: !isSupabaseConfigured || !supabase,
-      hasProfile: Boolean(profile),
-      isProfileReady: Boolean(profile),
-      signOut: async () => {
-        if (!supabase || !isSupabaseConfigured) return;
-        await supabase.auth.signOut();
-      },
-    }),
-    [loading, profile, user]
-  );
+  const verifiedUser = emailVerified ? user : null;
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  useEffect(() => {
+    if (!verifiedUser) return;
+    let active = true;
+
+    void Promise.resolve().then(async () => {
+      if (!active) return;
+      setProfileLoading(true);
+      const firebase = getFirebase();
+      if (firebase) {
+        const result = await ensureProfile(firebase.db, verifiedUser);
+        if (active) setProfile(result);
+      }
+    }).catch(() => {
+      if (active) setProfile(null);
+    }).finally(() => {
+      if (active) setProfileLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [verifiedUser, profileAttempt]);
+
+  const currentProfile = verifiedUser && profile?.uid === verifiedUser.uid ? profile : null;
+
+  return (
+    <AuthContext.Provider value={{
+      user,
+      emailVerified,
+      profile: currentProfile,
+      loading,
+      profileLoading: Boolean(verifiedUser && profileLoading),
+      isProfileReady: Boolean(currentProfile),
+      repairProfile: () => setProfileAttempt((attempt) => attempt + 1),
+      signOut: async () => {
+        const firebase = getFirebase();
+        if (firebase) await firebaseSignOut(firebase.auth);
+        setProfile(null);
+      },
+    }}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuthContext() {
@@ -96,5 +115,3 @@ export function useAuthContext() {
   if (!value) throw new Error("useAuthContext must be used within AuthProvider");
   return value;
 }
-
-// TODO: brancher les invitations de groupe et les RLS avancées quand l'auth sera stabilisée.

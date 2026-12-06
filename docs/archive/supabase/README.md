@@ -1,5 +1,7 @@
 # Supabase A-Genda V1
 
+Archive historique de l'ancien backend.
+
 ## Ordre d'exécution
 
 1. Créer le projet Supabase si ce n'est pas déjà fait.
