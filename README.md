@@ -31,6 +31,10 @@ L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses 
 
 ## Groupes familiaux
 
+Configurez `NEXT_PUBLIC_APP_ORIGIN` dans Vercel avec l’origine HTTPS de confiance d’A-Genda (par exemple `https://a-genda.example.com`), puis redéployez pour activer la génération des liens. Les liens ne fonctionnent que pour un compte vérifié qui confirme explicitement l’invitation. Le secret placé dans le fragment n’est pas envoyé au serveur lors de l’ouverture du lien. L’onglet conserve le parcours pendant une heure. Si la vérification d’adresse s’ouvre ailleurs, revenez à l’onglet initial ou rouvrez le lien reçu.
+
+Les collections `groupInvitations` et `invitationAttempts` sont réservées au serveur. Les invitations sont identifiées par les empreintes des secrets et expirent après sept jours. La liste affiche le statut expiré d’après la date serveur, sans tâche planifiée. Les invitations restent consultables par les gestionnaires, avec un plafond de 100 historiques par groupe. La suppression d’un groupe éligible efface ses invitations dans la même transaction.
+
 Chaque création écrit le groupe (`groups/{groupId}`), le membre propriétaire (`groups/{groupId}/members/{uid}`) et une entrée privée de découverte (`users/{uid}/memberships/{groupId}`) en une opération atomique. Le groupe actif est mémorisé sous `users/{uid}.activeGroupId`.
 
 Les membres avec une adresse vérifiée peuvent lire leur groupe et ses membres. Les propriétaires et admins peuvent modifier les paramètres autorisés. Les futures collections du groupe (`events`, `meals`, `shoppingItems`, `chores`) sont fermées. Les invitations et les changements de rôle sont réservés aux prochains chantiers.

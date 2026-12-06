@@ -104,6 +104,15 @@ service cloud.firestore {
       }
     }
 
+    // Managed exclusively by the authenticated invitation endpoint.
+    match /groupInvitations/{id} {
+      allow read, write: if false;
+    }
+
+    match /invitationAttempts/{uid} {
+      allow read, write: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

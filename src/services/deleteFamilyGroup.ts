@@ -31,11 +31,12 @@ export async function deleteFamilyGroup(
     if (!snapshot.exists) throw new GroupDeletionError(404, "group-not-found");
     if (snapshot.get("ownerId") !== actor.uid) throw new GroupDeletionError(403, "forbidden");
 
-    const [roster, user, index, collections] = await Promise.all([
+    const [roster, user, index, collections, invitations] = await Promise.all([
       transaction.get(members.limit(2)),
       transaction.get(profile),
       transaction.get(membership),
       group.listCollections(),
+      transaction.get(db.collection("groupInvitations").where("groupId", "==", groupId).limit(101)),
     ]);
     const owner = roster.docs[0];
     if (roster.size !== 1 || owner.id !== actor.uid || owner.get("uid") !== actor.uid || owner.get("role") !== "owner") {
@@ -44,6 +45,7 @@ export async function deleteFamilyGroup(
     if (!index.exists || index.get("groupId") !== groupId) {
       throw new GroupDeletionError(409, "inconsistent-membership");
     }
+    if (invitations.size > 100) throw new GroupDeletionError(409, "group-has-data");
 
     // Unknown or nested data is also a reason to refuse deletion. Client rules
     // currently prevent any concurrent creation of business or nested documents.
@@ -64,6 +66,7 @@ export async function deleteFamilyGroup(
     }
 
     transaction.delete(group);
+    for (const invitation of invitations.docs) transaction.delete(invitation.ref);
     transaction.delete(owner.ref);
     transaction.delete(membership);
     if (user.get("activeGroupId") === groupId) {

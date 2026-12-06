@@ -7,10 +7,25 @@ import { isConfirmedSnapshot, watchGroupCollection, watchGroupDocument } from ".
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { deleteFamilyGroup } from "../src/services/deleteFamilyGroup.ts";
+import { manageInvitations, redeemInvitation } from "../src/services/invitations.ts";
+import { afterAuthentication, forgetInvitation, pendingInvitation, rememberInvitation } from "../src/lib/invitationContinuation.ts";
 
 let environment;
 const groupId = "family";
 const settings = { name: "Famille", description: "", color: "violet", icon: "home" };
+
+test("invitation continuation survives authentication in the same tab and expires", () => {
+  const entries = new Map();
+  const storage = { getItem: (key) => entries.get(key), setItem: (key, value) => entries.set(key, value), removeItem: (key) => entries.delete(key) };
+  assert.equal(afterAuthentication(storage), "/");
+  rememberInvitation("opaque-secret", storage);
+  assert.equal(afterAuthentication(storage), "/invitation");
+  assert.equal(pendingInvitation(storage), "opaque-secret");
+  assert.equal(pendingInvitation(storage, Date.now() + 3600001), null);
+  rememberInvitation("other-secret", storage);
+  forgetInvitation(storage);
+  assert.equal(afterAuthentication(storage), "/");
+});
 
 before(async () => {
   if (!process.env.FIRESTORE_EMULATOR_HOST) throw new Error("Firestore emulator required");
@@ -219,6 +234,75 @@ test("direct and partial deletes are denied; server deletes only a verified sole
     assert.equal((await getDoc(profile)).data().activeGroupId, null);
     await assert.rejects(call(empty), { code: "group-not-found" });
     await assertSucceeds(updateDoc(profile, { activeGroupId: shared, updatedAt: serverTimestamp() }));
+  } finally {
+    await admin.terminate();
+    await deleteApp(app);
+  }
+});
+
+test("invitation roles, expiry, consent, single use, rate limiting and group deletion", async () => {
+  const app = initializeApp({ projectId: "demo-agenda-groups" }, "invitation-tests");
+  const admin = getFirestore(app);
+  const group = "inviteGroup000000000";
+  const solo = "inviteSolo0000000000";
+  const actor = (uid, email_verified = true) => ({ uid, email_verified });
+  const manage = (uid, id, action, invitationId) => manageInvitations(admin, actor(uid), id, action, invitationId);
+  const invite = (uid, id = group) => manage(uid, id, "create");
+  const redeem = (uid, secret, accept = true) => redeemInvitation(admin, actor(uid), secret, accept);
+  const groupRef = admin.doc(`groups/${group}`);
+  try {
+    await createBatch(db("alice"), "alice", group).commit();
+    await createBatch(db("alice"), "alice", solo).commit();
+    await groupRef.collection("members").doc("manager").set({ uid: "manager", role: "admin" });
+    await groupRef.collection("members").doc("ordinary").set({ uid: "ordinary", role: "member" });
+    for (const uid of ["invitee", "racer"]) await admin.doc(`users/${uid}`).set({ displayName: uid });
+
+    await assert.rejects(invite("ordinary"), { code: "forbidden" });
+    await assert.rejects(invite("outsider"), { code: "forbidden" });
+    const shared = await invite("manager");
+    const [record] = await manage("alice", group, "list");
+    const ref = admin.doc(`groupInvitations/${record.id}`);
+    const stored = (await ref.get()).data();
+    assert.equal(stored.token, undefined);
+    assert.equal(stored.code, undefined);
+    assert.notEqual(stored.tokenHash, shared.token);
+    await assertFails(getDoc(doc(db("alice"), "groupInvitations", record.id)));
+    await assertFails(getDocs(collection(environment.unauthenticatedContext().firestore(), "groupInvitations")));
+    await assertFails(setDoc(doc(db("alice"), "invitationAttempts", "alice"), { count: 0 }));
+    await assertFails(updateDoc(doc(db("ordinary"), "groups", group, "members", "ordinary"), { role: "admin" }));
+    await assert.rejects(redeemInvitation(admin, actor("invitee", false), shared.token, true), { code: "verification-required" });
+    await assert.rejects(redeem("ordinary", shared.code), { code: "already-member" });
+    assert.deepEqual(await redeem("invitee", shared.code.toLowerCase(), false), { groupName: "Famille" });
+    assert.equal((await groupRef.collection("members").doc("invitee").get()).exists, false);
+
+    const race = await Promise.allSettled([redeem("invitee", shared.token), redeem("racer", shared.code)]);
+    assert.equal(race.filter((item) => item.status === "fulfilled").length, 1);
+    assert.equal(race.find((item) => item.status === "rejected").reason.code, "accepted");
+    const winner = race[0].status === "fulfilled" ? "invitee" : "racer";
+    assert.equal((await groupRef.collection("members").doc(winner).get()).get("role"), "member");
+    assert.equal((await admin.doc(`users/${winner}/memberships/${group}`).get()).get("groupId"), group);
+    assert.equal((await admin.doc(`users/${winner}`).get()).get("activeGroupId"), group);
+    assert.equal((await ref.get()).get("acceptedBy"), winner);
+    await assert.rejects(redeem("racer", shared.token), { code: "accepted" });
+    await assert.rejects(deleteFamilyGroup(admin, actor("alice"), group), { code: "group-has-other-members" });
+
+    const expiring = await invite("alice", solo);
+    const [expiry] = await manage("alice", solo, "list");
+    await assert.rejects(manage("alice", group, "revoke", expiry.id), { code: "invalid" });
+    await admin.doc(`groupInvitations/${expiry.id}`).update({ expiresAt: new Date(0) });
+    assert.equal((await manage("alice", solo, "list"))[0].status, "expired");
+    await assert.rejects(redeem("racer", expiring.code), { code: "expired" });
+    const revoked = await invite("alice", solo);
+    const current = (await manage("alice", solo, "list")).find((item) => item.status === "pending");
+    await manage("alice", solo, "revoke", current.id);
+    await assert.rejects(redeem("racer", revoked.token), { code: "revoked" });
+
+    const deleted = await invite("alice", solo);
+    await deleteFamilyGroup(admin, actor("alice"), solo);
+    assert.equal((await admin.collection("groupInvitations").where("groupId", "==", solo).get()).size, 0);
+    await assert.rejects(redeem("racer", deleted.token), { code: "invalid" });
+    for (let i = 0; i < 20; i++) await assert.rejects(redeem("limited", "invalid"), { code: "invalid" });
+    await assert.rejects(redeem("limited", revoked.token), { code: "rate-limit" });
   } finally {
     await admin.terminate();
     await deleteApp(app);

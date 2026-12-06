@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { afterAuthentication } from "../../src/lib/invitationContinuation";
 import { useRouter } from "next/navigation";
 import { FormEvent, useState } from "react";
 import { sendEmailVerification, signInWithEmailAndPassword } from "firebase/auth";
@@ -37,7 +38,7 @@ export default function LoginPage() {
       }
 
       setSuccess("Connexion réussie.");
-      router.replace("/");
+      router.replace(afterAuthentication());
     } catch (error) {
       setError(firebaseAuthError(error, "Impossible de se connecter."));
     } finally {
@@ -72,7 +73,7 @@ export default function LoginPage() {
         return;
       }
       await user.getIdToken(true);
-      router.replace("/");
+      router.replace(afterAuthentication());
     } catch (error) {
       setError(firebaseAuthError(error, "Impossible de vérifier l’état de votre adresse e-mail."));
     } finally {

@@ -150,6 +150,7 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
     void runTransaction(firebase.db, async (transaction) => {
       const current = await transaction.get(ref);
       if (current.exists() && (current.data().activeGroupId ?? null) === saved.id) {
+        if (saved.id && (await transaction.get(doc(ref, "memberships", saved.id))).exists()) return;
         transaction.update(ref, { activeGroupId, updatedAt: serverTimestamp() });
       }
     }).then(() => setSelectionError(null)).catch((error: unknown) => {

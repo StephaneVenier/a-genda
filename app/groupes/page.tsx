@@ -1,6 +1,9 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { InvitationDialog } from "./invitation-dialog";
+import { rememberInvitation } from "../../src/lib/invitationContinuation";
 import type { FormEvent } from "react";
 import { PageHeader } from "../_components/page-header";
 import { useAuth } from "../../src/hooks/useAuth";
@@ -16,6 +19,8 @@ const field = "mt-1 block w-full rounded-2xl border border-slate-200 bg-slate-50
 const iconLabels = { home: "Maison", heart: "Cœur", tree: "Plante", star: "Étoile" };
 
 export default function GroupesPage() {
+  const router = useRouter();
+  const [codeError, setCodeError] = useState("");
   const { user, profile } = useAuth();
   const { groups, activeGroup, loading, error, setActiveGroup, retry } = useGroups();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -123,6 +128,22 @@ export default function GroupesPage() {
           </div>
         ) : null}
         {notice ? <p role="status" className="rounded-2xl bg-emerald-50 p-4 text-emerald-800">{notice}</p> : null}
+        <form className="glass-card flex flex-wrap items-end gap-3 p-4" onSubmit={(event) => {
+          event.preventDefault();
+          const code = String(new FormData(event.currentTarget).get("code") ?? "").trim();
+          try {
+            rememberInvitation(code);
+            router.push("/invitation");
+          } catch {
+            setCodeError("Le stockage de cet onglet est indisponible.");
+          }
+        }}>
+          <label className="min-w-0 flex-1 text-sm font-semibold">Code d’invitation
+            <input name="code" className={field} required maxLength={40} autoComplete="off" />
+          </label>
+          <button type="submit" className={secondary}>Ouvrir l’invitation</button>
+          {codeError ? <p role="alert" className="w-full text-sm text-rose-800">{codeError}</p> : null}
+        </form>
         {!loading && !error && groups.length === 0 ? (
           <section className="glass-card space-y-3 p-5">
             <h2 className="text-xl font-semibold">Vous n’avez pas encore de groupe</h2>
@@ -148,6 +169,7 @@ export default function GroupesPage() {
                   <div className="flex flex-wrap gap-2">
                     {!isActive ? <button type="button" disabled={selecting} onClick={() => void selectGroup(group.id)} className={secondary}>Activer et voir les membres</button> : null}
                     {group.role !== "member" ? <button type="button" onClick={() => openForm(group)} className={secondary}>Modifier</button> : null}
+                    {user && group.role !== "member" ? <InvitationDialog group={group} user={user} /> : null}
                     {group.role === "owner" && group.ownerId === user?.uid ? (
                       <button type="button" onClick={() => confirmDeletion(group)} className="rounded-2xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-100">
                         Supprimer le groupe

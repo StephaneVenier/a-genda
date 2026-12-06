@@ -9,7 +9,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
 
-  const isPublic = pathname === "/" || pathname === "/login" || pathname === "/register";
+  const isPublic = ["/", "/login", "/register", "/invitation"].includes(pathname);
 
   useEffect(() => {
     if (!isPublic && !loading && !emailVerified) router.replace("/login");
