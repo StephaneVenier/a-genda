@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "./_components/app-shell";
 
@@ -6,6 +6,7 @@ export const metadata: Metadata = {
   title: "A-Genda",
   description: "Maquette statique familiale A-Genda",
 };
+export const viewport: Viewport = { viewportFit: "cover" };
 
 export default function RootLayout({
   children,

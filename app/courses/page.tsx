@@ -187,7 +187,7 @@ export default function CoursesPage() {
       </div>
 
       {isComposerOpen ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 px-0 backdrop-blur-sm sm:items-center sm:px-4">
+        <div data-composer className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 px-0 backdrop-blur-sm sm:items-center sm:px-4">
           <button
             type="button"
             aria-label="Fermer la fenêtre"

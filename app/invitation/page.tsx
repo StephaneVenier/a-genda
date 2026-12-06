@@ -69,7 +69,7 @@ export default function InvitationPage() {
   }
 
   return (
-    <main className="mx-auto max-w-lg px-4 py-10">
+    <main className="auth-page mx-auto max-w-lg px-4 py-10">
       <section className="glass-card space-y-4 p-6">
         <h1 className="text-2xl font-semibold">Invitation A-Genda</h1>
         {!ready || loading ? <p role="status">Chargement…</p> : !secret ? (

@@ -82,7 +82,7 @@ export default function LoginPage() {
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="auth-page flex min-h-screen items-center justify-center px-4 py-10">
       <section className="glass-card w-full max-w-md p-6 sm:p-8">
         <div className="text-center">
           <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">A-Genda</p>

@@ -159,7 +159,7 @@ export default function AgendaPage() {
             <div
               key={iso}
               className={[
-                "min-h-20 rounded-2xl border p-2 transition duration-200 sm:min-h-24 sm:p-2",
+                "month-day min-w-0 min-h-20 rounded-xl border p-2 transition duration-200 sm:min-h-24 sm:rounded-2xl",
                 currentMonth ? "border-slate-100 bg-white shadow-sm hover:-translate-y-0.5 hover:shadow-md" : "border-transparent bg-transparent",
                 isToday ? "border-violet-200 bg-violet-50/80 shadow-md shadow-violet-100" : "",
               ].join(" ")}
@@ -167,19 +167,19 @@ export default function AgendaPage() {
               <div className="flex items-start justify-between gap-2">
                 <span
                   className={[
-                    "inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold sm:h-9 sm:w-9",
+                    "month-day-number inline-flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold sm:h-9 sm:w-9",
                     isToday ? "bg-violet-600 text-white" : currentMonth ? "text-slate-700" : "text-slate-300",
                   ].join(" ")}
                 >
                   {date.getDate()}
                 </span>
-                {events.length > 0 ? <span className="mt-1 h-2 w-2 rounded-full bg-violet-400" /> : null}
+                {events.length > 0 ? <span className="month-day-dot mt-1 size-2 shrink-0 rounded-full bg-violet-400" /> : null}
               </div>
 
               {events.length > 0 ? (
                 <div className="mt-2 space-y-1">
                   {events.map((event) => (
-                    <div key={event.title} className={`rounded-xl px-2 py-1 text-[10px] font-semibold leading-4 sm:text-[11px] ${event.tone}`}>
+                    <div key={event.title} className={`month-event rounded-xl px-2 py-1 text-[10px] font-semibold leading-4 sm:text-[11px] ${event.tone}`}>
                       {event.title}
                     </div>
                   ))}
@@ -363,7 +363,7 @@ export default function AgendaPage() {
       </div>
 
       {isComposerOpen ? (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 px-0 backdrop-blur-sm sm:items-center sm:px-4">
+        <div data-composer className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/30 px-0 backdrop-blur-sm sm:items-center sm:px-4">
           <button
             type="button"
             aria-label="Fermer la fenêtre"

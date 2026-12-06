@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
 import { GroupSelector } from "./group-selector";
+import { MobileNavigation } from "./mobile-navigation";
 
 const navItems = ["Accueil", "Agenda", "Menus", "Courses", "Ménage", "Groupes", "Profil"];
 const navMap: Record<string, string> = {
@@ -34,8 +35,10 @@ export function AppNavigation() {
     try {
       await signOut();
       router.replace("/");
+      return true;
     } catch {
       setSignOutError(true);
+      return false;
     }
   };
 
@@ -183,95 +186,7 @@ export function AppNavigation() {
         </div>
       </aside>
 
-      <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-white/70 bg-white/92 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur-xl lg:hidden">
-        <div className="mx-auto grid max-w-3xl gap-2">
-          <div className="grid grid-cols-5 items-end gap-1">
-            {navItems.slice(0, 5).map((item) => {
-              const href = navMap[item];
-              const active = pathname === href || (item === "Accueil" && pathname === "/");
-              return (
-                <Link
-                  key={item}
-                  href={href}
-                  className={[
-                    "flex flex-col items-center justify-end rounded-2xl px-2 py-2 text-[11px] font-medium transition duration-200",
-                    active
-                      ? "bg-violet-100 text-violet-800 ring-1 ring-violet-200 shadow-sm"
-                      : "text-slate-500 hover:-translate-y-0.5 hover:bg-slate-50 hover:text-slate-900",
-                  ].join(" ")}
-                >
-                  <span className={["mb-1 h-2 w-2 rounded-full", active ? "bg-violet-600" : "bg-violet-300"].join(" ")} />
-                  {item}
-                </Link>
-              );
-            })}
-          </div>
-
-          {user ? (
-            <div className="grid grid-cols-2 gap-2 px-1">
-              <Link href={profileHref} className="rounded-2xl bg-violet-100 px-3 py-3 text-center text-xs font-semibold text-violet-800 ring-1 ring-violet-200">
-                {profileLabel}
-              </Link>
-              <button
-                onClick={handleSignOut}
-                className="rounded-2xl bg-slate-100 px-3 py-3 text-xs font-semibold text-slate-700"
-              >
-                Déconnexion
-              </button>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 px-1">
-              <Link href="/login" className="rounded-2xl bg-white px-3 py-3 text-center text-xs font-semibold text-slate-700 shadow-sm ring-1 ring-slate-100">
-                Connexion
-              </Link>
-              <Link href="/register" className="rounded-2xl bg-violet-600 px-3 py-3 text-center text-xs font-semibold text-white shadow-sm">
-                Créer un compte
-              </Link>
-            </div>
-          )}
-
-          <div className="mx-1 rounded-3xl bg-violet-50 px-4 py-3 shadow-sm">
-            {user ? (
-              <div className="flex items-center gap-3">
-                <span className="flex h-10 w-10 items-center justify-center rounded-full bg-violet-600 text-xs font-bold text-white">
-                  {(displayName || email || "AG").slice(0, 2).toUpperCase()}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-slate-900">{displayName}</p>
-                  <p className="truncate text-xs text-slate-500">{email}</p>
-                </div>
-                <Link
-                  href={profileHref}
-                  className="rounded-full bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm"
-                >
-                  {profileLabel}
-                </Link>
-                {!isProfileReady ? (
-                  <span className="rounded-full bg-amber-100 px-3 py-2 text-[11px] font-semibold text-amber-700">
-                    {profileStatus}
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-[0.18em] text-violet-500">Connexion</p>
-                  <p className="text-[11px] text-slate-500">Accès compte et inscription</p>
-                </div>
-                <div className="flex gap-2">
-                  <Link href="/login" className="rounded-full bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm">
-                    Connexion
-                  </Link>
-                  <Link href="/register" className="rounded-full bg-violet-600 px-3 py-2 text-xs font-semibold text-white shadow-sm">
-                    Créer un compte
-                  </Link>
-                </div>
-              </div>
-            )}
-          </div>
-          {signOutError ? <p role="alert" className="text-center text-xs text-rose-700">Déconnexion impossible. Réessayez.</p> : null}
-        </div>
-      </nav>
+      <MobileNavigation onSignOut={handleSignOut} signOutError={signOutError} />
     </>
   );
 }

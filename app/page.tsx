@@ -68,25 +68,16 @@ export default function HomePage() {
                 </div>
               </article>
             ) : (
-              <article className="glass-card p-5 md:p-6">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">Mon profil</p>
-                    <h2 className="mt-2 text-2xl font-semibold text-slate-900">{displayName || "Mon compte"}</h2>
-                    <p className="mt-1 text-sm text-slate-500">{profile?.email ?? user?.email}</p>
-                  </div>
-                  <Link href="/profil" className="rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white shadow-lg shadow-violet-200">
-                    Ouvrir le profil
-                  </Link>
-                </div>
-              </article>
+              <Link href="/groupes" className="inline-flex items-center rounded-2xl bg-violet-100 px-4 py-2 text-sm font-semibold text-violet-900">
+                Gérer mes groupes
+              </Link>
             )}
 
-            <article className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <article className="grid grid-cols-2 gap-3 xl:grid-cols-4">
               {summaryCards.map((card) => (
                 <div key={card.title} className={`glass-card rounded-3xl p-5 ${card.tone}`}>
                   <p className="text-sm font-semibold">{card.title}</p>
-                  <p className="mt-3 text-2xl font-bold text-slate-900">{card.value}</p>
+                  <p className="mt-1 text-lg font-bold text-slate-900 lg:mt-3 lg:text-2xl">{card.value}</p>
                 </div>
               ))}
             </article>

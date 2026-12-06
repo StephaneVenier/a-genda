@@ -1,7 +1,7 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { InvitationDialog } from "./invitation-dialog";
 import { rememberInvitation } from "../../src/lib/invitationContinuation";
 import type { FormEvent } from "react";
@@ -19,7 +19,12 @@ const field = "mt-1 block w-full rounded-2xl border border-slate-200 bg-slate-50
 const iconLabels = { home: "Maison", heart: "Cœur", tree: "Plante", star: "Étoile" };
 
 export default function GroupesPage() {
+  return <Suspense fallback={<p role="status" className="p-4">Chargement des groupes…</p>}><GroupsContent /></Suspense>;
+}
+
+function GroupsContent() {
   const router = useRouter();
+  const createRequested = useSearchParams().get("create") === "1";
   const [codeError, setCodeError] = useState("");
   const { user, profile } = useAuth();
   const { groups, activeGroup, loading, error, setActiveGroup, retry } = useGroups();
@@ -36,6 +41,15 @@ export default function GroupesPage() {
   const [formError, setFormError] = useState("");
   const [selectionError, setSelectionError] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    if (!createRequested) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("create") !== "1") return;
+    dialog.current?.showModal();
+    url.searchParams.delete("create");
+    window.history.replaceState(null, "", url);
+  }, [createRequested]);
 
   function openForm(group: FamilyGroup | null = null) {
     setEditing(group);
