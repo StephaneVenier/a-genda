@@ -4,6 +4,9 @@ import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { isConfirmedSnapshot, watchGroupCollection, watchGroupDocument } from "../src/services/groupSnapshots.ts";
+import { deleteApp, initializeApp } from "firebase-admin/app";
+import { getFirestore } from "firebase-admin/firestore";
+import { deleteFamilyGroup } from "../src/services/deleteFamilyGroup.ts";
 
 let environment;
 const groupId = "family";
@@ -165,4 +168,59 @@ test("frontend subscriptions discover a newly committed group and restore its ac
     assert.rejects(serverSnapshot("foreign index", collection(bob, "users", "alice", "memberships")), /permission-denied/),
     assert.rejects(serverSnapshot("unverified token", collection(db("alice", false), "users", "alice", "memberships")), /permission-denied/),
   ]);
+});
+
+test("direct and partial deletes are denied; server deletes only a verified sole owner's empty group", async () => {
+  const app = initializeApp({ projectId: "demo-agenda-groups" }, "deletion-tests");
+  const admin = getFirestore(app);
+  const alice = db("alice");
+  const actor = { uid: "alice", email_verified: true };
+  const empty = "emptyGroup0000000000";
+  const shared = "sharedGroup000000000";
+  const populated = "populatedGroup000000";
+  const nested = "nestedGroup000000000";
+  const profile = doc(alice, "users", "alice");
+  const reference = (id) => admin.collection("groups").doc(id);
+  const call = (id, identity = actor) => deleteFamilyGroup(admin, identity, id);
+
+  try {
+    for (const id of [empty, shared, populated, nested]) {
+      await assertSucceeds(createBatch(alice, "alice", id).commit());
+    }
+    await assertSucceeds(updateDoc(profile, { activeGroupId: empty, updatedAt: serverTimestamp() }));
+    await reference(shared).collection("members").doc("bob").set({ uid: "bob", role: "admin" });
+    await reference(populated).collection("events").doc("event").set({ title: "Test" });
+    await reference(nested).collection("events").doc("missing").collection("children").doc("item").set({ value: true });
+
+    await assertFails(deleteDoc(doc(alice, "groups", empty)));
+    await assertFails(deleteDoc(doc(alice, "groups", empty, "members", "alice")));
+    await assertFails(deleteDoc(doc(alice, "users", "alice", "memberships", empty)));
+    const partial = writeBatch(alice);
+    partial.delete(doc(alice, "groups", empty));
+    partial.delete(doc(alice, "groups", empty, "members", "alice"));
+    partial.update(profile, { activeGroupId: null, updatedAt: serverTimestamp() });
+    await assertFails(partial.commit());
+    assert.equal((await getDoc(profile)).data().activeGroupId, empty);
+    await assert.rejects(call(empty, { uid: "bob", email_verified: true }), { code: "forbidden" });
+    await assert.rejects(call(shared, { uid: "bob", email_verified: true }), { code: "forbidden" });
+    await assert.rejects(call(empty, { uid: "alice", email_verified: false }), { code: "forbidden" });
+    await assert.rejects(call(shared), { code: "group-has-other-members" });
+    await assert.rejects(call(populated), { code: "group-has-data" });
+    await assert.rejects(call(nested), { code: "group-has-data" });
+    for (const id of [shared, populated, nested]) {
+      assert.equal((await reference(id).get()).exists, true);
+      assert.equal((await reference(id).collection("members").doc("alice").get()).exists, true);
+    }
+
+    await call(empty);
+    assert.equal((await reference(empty).get()).exists, false);
+    assert.equal((await reference(empty).collection("members").doc("alice").get()).exists, false);
+    assert.equal((await getDoc(doc(alice, "users", "alice", "memberships", empty))).exists(), false);
+    assert.equal((await getDoc(profile)).data().activeGroupId, null);
+    await assert.rejects(call(empty), { code: "group-not-found" });
+    await assertSucceeds(updateDoc(profile, { activeGroupId: shared, updatedAt: serverTimestamp() }));
+  } finally {
+    await admin.terminate();
+    await deleteApp(app);
+  }
 });

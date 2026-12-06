@@ -33,7 +33,11 @@ L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses 
 
 Chaque création écrit le groupe (`groups/{groupId}`), le membre propriétaire (`groups/{groupId}/members/{uid}`) et une entrée privée de découverte (`users/{uid}/memberships/{groupId}`) en une opération atomique. Le groupe actif est mémorisé sous `users/{uid}.activeGroupId`.
 
-Les membres avec une adresse vérifiée peuvent lire leur groupe et ses membres. Les propriétaires et admins peuvent modifier les paramètres autorisés. Les futures collections du groupe (`events`, `meals`, `shoppingItems`, `chores`) sont fermées. Les invitations, les changements de rôle et la suppression sont réservés aux prochains chantiers.
+Les membres avec une adresse vérifiée peuvent lire leur groupe et ses membres. Les propriétaires et admins peuvent modifier les paramètres autorisés. Les futures collections du groupe (`events`, `meals`, `shoppingItems`, `chores`) sont fermées. Les invitations et les changements de rôle sont réservés aux prochains chantiers.
+
+La suppression passe par une route serveur qui vérifie le jeton Firebase, le propriétaire, le nombre de membres et l’absence de données dans les sous-collections. Firestore refuse les suppressions directes depuis le client. Si de futures écritures serveur ajoutent des membres ou des données métier, elles devront vérifier le document du groupe dans leur propre transaction pour rester synchronisées avec la suppression.
+
+Sur Vercel, configurez le secret serveur `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` avec le JSON d’un compte de service dédié au projet `a-genda-be3d9`, puis redéployez. Ce compte doit pouvoir lire les utilisateurs Firebase Auth (vérification de la révocation) et lire/écrire dans Firestore. Utilisez des identifiants par défaut (ADC) si la plateforme fournit déjà une identité serveur autorisée. Gardez cette configuration hors de Git et des variables `NEXT_PUBLIC_*`.
 
 Pour tester les règles, lancez la CLI Firebase avec Java 21 et un projet de démonstration isolé.
 

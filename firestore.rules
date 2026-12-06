@@ -37,6 +37,8 @@ service cloud.firestore {
       }
 
       allow get: if isMember(groupId);
+      // Deletion requires server-side enumeration of descendants and an atomic transaction.
+      allow delete: if false;
       allow create: if verified()
         && validSettings(request.resource.data)
         && request.resource.data.ownerId == request.auth.uid
@@ -51,6 +53,7 @@ service cloud.firestore {
 
       match /members/{uid} {
         allow get, list: if isMember(groupId);
+        allow delete: if false;
         allow create: if createsOwnGroup(groupId, uid)
           && request.resource.data.keys().hasOnly(['uid', 'role', 'joinedAt', 'displayName'])
           && request.resource.data.uid == uid
@@ -93,6 +96,7 @@ service cloud.firestore {
 
       match /memberships/{groupId} {
         allow get, list: if isOwner() && verified();
+        allow delete: if false;
         allow create: if createsOwnGroup(groupId, uid)
           && request.resource.data.keys().hasOnly(['groupId'])
           && request.resource.data.groupId == groupId

@@ -51,3 +51,28 @@ export async function createGroup(db: Firestore, uid: string, displayName: strin
 export function updateGroup(db: Firestore, id: string, settings: GroupSettings) {
   return updateDoc(doc(db, "groups", id), { ...settings, updatedAt: serverTimestamp() });
 }
+
+export async function requestGroupDeletion(id: string, token: string) {
+  const response = await fetch(`/api/groups/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (response.ok) return;
+
+  const error = await response.json().catch(() => null);
+  switch (error?.code) {
+    case "group-has-other-members":
+      throw new Error("Seuls les groupes dont vous êtes l’unique membre peuvent être supprimés.");
+    case "group-has-data":
+      throw new Error("Ce groupe contient des données et ne peut pas être supprimé.");
+    case "inconsistent-membership":
+      throw new Error("L’appartenance au groupe est incomplète. Le groupe a été conservé.");
+    case "group-not-found":
+      throw new Error("Le groupe est introuvable. Actualisez la liste.");
+    case "unauthenticated":
+    case "forbidden":
+      throw new Error("Votre session ne permet pas de supprimer ce groupe.");
+    default:
+      throw new Error("La suppression est indisponible. Réessayez plus tard.");
+  }
+}

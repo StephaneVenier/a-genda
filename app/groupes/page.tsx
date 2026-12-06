@@ -6,7 +6,7 @@ import { PageHeader } from "../_components/page-header";
 import { useAuth } from "../../src/hooks/useAuth";
 import { useGroups } from "../../src/hooks/useGroups";
 import { getFirebase } from "../../src/lib/firebase";
-import { createGroup, groupColors, groupIcons, roleLabels, updateGroup } from "../../src/services/groups";
+import { createGroup, groupColors, groupIcons, requestGroupDeletion, roleLabels, updateGroup } from "../../src/services/groups";
 import type { FamilyGroup, GroupSettings } from "../../src/services/groups";
 
 const initialSettings: GroupSettings = { name: "", description: "", color: "violet", icon: "home" };
@@ -19,6 +19,11 @@ export default function GroupesPage() {
   const { user, profile } = useAuth();
   const { groups, activeGroup, loading, error, setActiveGroup, retry } = useGroups();
   const dialog = useRef<HTMLDialogElement>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const deletionPending = useRef(false);
+  const [deleting, setDeleting] = useState<FamilyGroup | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
   const [editing, setEditing] = useState<FamilyGroup | null>(null);
   const [settings, setSettings] = useState(initialSettings);
   const [saving, setSaving] = useState(false);
@@ -75,6 +80,33 @@ export default function GroupesPage() {
     }
   }
 
+  function confirmDeletion(group: FamilyGroup) {
+    setDeleting(group);
+    setDeleteError("");
+    setNotice("");
+    deleteDialog.current?.showModal();
+  }
+
+  async function removeGroup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!user || !deleting || deletionPending.current) return;
+    deletionPending.current = true;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      await requestGroupDeletion(deleting.id, await user.getIdToken());
+      deleteDialog.current?.close();
+      setNotice(`Le groupe « ${deleting.name} » a été supprimé.`);
+    } catch (error) {
+      setDeleteError(error instanceof Error && error.name === "Error"
+        ? error.message
+        : "Suppression impossible. Vérifiez votre connexion et réessayez.");
+    } finally {
+      deletionPending.current = false;
+      setDeleteBusy(false);
+    }
+  }
+
   return (
     <main className="min-h-screen px-4 py-4 text-slate-900 sm:px-6 lg:px-8 lg:py-6">
       <div className="mx-auto max-w-7xl space-y-6">
@@ -116,6 +148,11 @@ export default function GroupesPage() {
                   <div className="flex flex-wrap gap-2">
                     {!isActive ? <button type="button" disabled={selecting} onClick={() => void selectGroup(group.id)} className={secondary}>Activer et voir les membres</button> : null}
                     {group.role !== "member" ? <button type="button" onClick={() => openForm(group)} className={secondary}>Modifier</button> : null}
+                    {group.role === "owner" && group.ownerId === user?.uid ? (
+                      <button type="button" onClick={() => confirmDeletion(group)} className="rounded-2xl bg-rose-50 px-4 py-2 text-sm font-semibold text-rose-800 hover:bg-rose-100">
+                        Supprimer le groupe
+                      </button>
+                    ) : null}
                   </div>
                 </section>
               );
@@ -136,6 +173,24 @@ export default function GroupesPage() {
           ) : null}
         </div>
       </div>
+
+      <dialog ref={deleteDialog} aria-labelledby="group-delete-title" aria-describedby="group-delete-description"
+        onCancel={(event) => { if (deletionPending.current) event.preventDefault(); }}
+        className="fixed inset-x-0 bottom-0 m-0 max-h-[90dvh] w-full max-w-none overflow-auto rounded-t-3xl bg-white p-5 shadow-xl backdrop:bg-slate-900/35 sm:inset-0 sm:m-auto sm:max-w-lg sm:rounded-3xl">
+        <h2 id="group-delete-title" className="break-words text-xl font-semibold">Supprimer « {deleting?.name} » ?</h2>
+        <p id="group-delete-description" className="mt-3 text-sm text-slate-600">
+          Cette action est irréversible. Seul un groupe sans données et dont vous êtes l’unique membre peut être supprimé.
+        </p>
+        <form onSubmit={removeGroup} className="mt-4 space-y-4">
+          {deleteError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p> : null}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" autoFocus disabled={deleteBusy} onClick={() => deleteDialog.current?.close()} className={secondary}>Annuler</button>
+            <button type="submit" disabled={deleteBusy} className="rounded-2xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60">
+              {deleteBusy ? "Suppression…" : "Supprimer définitivement"}
+            </button>
+          </div>
+        </form>
+      </dialog>
 
       <dialog ref={dialog} aria-labelledby="group-form-title" onCancel={(event) => { if (saving) event.preventDefault(); }}
         className="fixed inset-x-0 bottom-0 m-0 max-h-[90dvh] w-full max-w-none overflow-auto rounded-t-3xl bg-white p-5 shadow-xl backdrop:bg-slate-900/35 sm:inset-0 sm:m-auto sm:max-w-lg sm:rounded-3xl">
