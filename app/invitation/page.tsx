@@ -10,7 +10,7 @@ import { invitationRequest } from "../../src/lib/invitationClient";
 const button = "rounded-2xl bg-violet-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60";
 
 export default function InvitationPage() {
-  const { user, loading, emailVerified } = useAuth();
+  const { user, loading, emailVerified, verificationStatus, refreshVerification } = useAuth();
   const router = useRouter();
   const [secret, setSecret] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -76,9 +76,17 @@ export default function InvitationPage() {
           <p>Cette invitation est introuvable. Ouvrez le lien reçu ou saisissez le code dans Groupes.</p>
         ) : !user || !emailVerified ? (
           <>
-            <p>{user ? "Vérifiez votre adresse e-mail, puis revenez via la page Connexion." : "Connectez-vous ou créez un compte pour consulter l’invitation."}</p>
+            <p>{user
+              ? verificationStatus === "stale"
+                ? "Votre session doit être actualisée avant de consulter l’invitation."
+                : "Vérifiez votre adresse e-mail, puis revenez dans cet onglet."
+              : "Connectez-vous ou créez un compte pour consulter l’invitation."}</p>
             <div className="flex flex-wrap gap-2">
               <Link className={button} href="/login">Connexion</Link>
+              {user ? <button type="button" className={button} disabled={checking} onClick={async () => {
+                setChecking(true);
+                try { await refreshVerification(); } finally { setChecking(false); }
+              }}>{checking ? "Actualisation…" : "Actualiser ma session"}</button> : null}
               {!user ? <Link className="rounded-2xl bg-violet-50 px-4 py-3 text-violet-800" href="/register">Créer un compte</Link> : null}
             </div>
           </>

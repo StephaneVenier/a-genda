@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "../../src/hooks/useAuth";
 
 export function AuthGuard({ children }: { children: React.ReactNode }) {
-  const { loading, emailVerified } = useAuth();
+  const { loading, emailVerified, verificationStatus } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
 
@@ -19,7 +19,11 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
     return (
       <main className="flex min-h-[70vh] items-center justify-center px-4">
         <div role="status" className="glass-card rounded-3xl px-6 py-4 text-sm font-semibold text-slate-600">
-          {loading ? "Chargement de la session..." : "Redirection vers la connexion..."}
+          {loading ? "Vérification de la session…" : verificationStatus === "stale"
+            ? "Session à actualiser. Redirection vers Connexion…"
+            : verificationStatus === "unverified"
+              ? "Adresse e-mail à vérifier. Redirection vers Connexion…"
+              : "Redirection vers Connexion…"}
         </div>
       </main>
     );

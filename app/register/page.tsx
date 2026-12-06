@@ -6,8 +6,11 @@ import { createUserWithEmailAndPassword, sendEmailVerification, updateProfile } 
 import { getFirebase } from "../../src/lib/firebase";
 import { firebaseAuthError } from "../../src/lib/firebaseErrors";
 import { ensureProfile } from "../../src/services/profiles";
+import { afterAuthentication } from "../../src/lib/invitationContinuation";
+import { useAuth } from "../../src/hooks/useAuth";
 
 export default function RegisterPage() {
+  const { emailVerified } = useAuth();
   const [accountCreated, setAccountCreated] = useState(false);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
@@ -139,6 +142,11 @@ export default function RegisterPage() {
           </button>
         </form>
 
+        {accountCreated && emailVerified ? (
+          <div className="mt-4 text-center">
+            <Link href={afterAuthentication()} className="font-semibold text-violet-700">Continuer avec mon compte</Link>
+          </div>
+        ) : null}
         <div className="mt-4 text-center text-sm text-slate-500">
           Déjà un compte ?{" "}
           <Link href="/login" className="font-semibold text-violet-700 hover:text-violet-600">

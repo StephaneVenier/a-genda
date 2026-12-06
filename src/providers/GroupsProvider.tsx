@@ -11,7 +11,7 @@ import { watchGroupCollection, watchGroupDocument } from "../services/groupSnaps
 function groupError(step: string, error: unknown) {
   const code = error instanceof FirebaseError ? error.code : "unknown";
   return code === "permission-denied"
-    ? `${step} : accès refusé (permission-denied). Réessayez pour actualiser votre session.`
+    ? `${step} : Firestore a refusé l’accès (permission-denied).`
     : `${step} : opération impossible (${code}).`;
 }
 
@@ -43,6 +43,7 @@ export function GroupsProvider({ children }: { children: React.ReactNode }) {
 }
 
 function GroupSession({ uid, children }: { uid: string; children: React.ReactNode }) {
+  const { refreshVerification } = useAuth();
   const [groups, setGroups] = useState<FamilyGroup[]>([]);
   const [saved, setSaved] = useState<{ id: string | null; exists: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -176,14 +177,7 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
     setLoading(true);
     setError(null);
     setSelectionError(null);
-    try {
-      const currentUser = getFirebase()?.auth.currentUser;
-      if (currentUser?.uid === uid) await currentUser.getIdToken(true);
-    } catch (error) {
-      setError(groupError("Actualisation de la session", error));
-    } finally {
-      setAttempt((value) => value + 1);
-    }
+    if (await refreshVerification() === "verified") setAttempt((value) => value + 1);
   }
 
   return (

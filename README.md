@@ -50,7 +50,7 @@ Next.js externalise Firebase Admin sur le serveur. Son module Auth dépend de `j
 Pour tester les règles, lancez la CLI Firebase avec Java 21 et un projet de démonstration isolé.
 
 ```sh
-firebase emulators:exec --only firestore --project demo-agenda-groups "npm run test:rules"
+firebase emulators:exec --only auth,firestore --project demo-agenda-groups "npm run test:rules"
 ```
 
 Les anciens comptes Supabase doivent s’inscrire à nouveau. Les migrations SQL historiques se trouvent sous `docs/archive/supabase`.

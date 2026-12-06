@@ -11,7 +11,7 @@ import { firebaseAuthError } from "../../src/lib/firebaseErrors";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, emailVerified } = useAuth();
+  const { user, emailVerified, verificationStatus, refreshVerification } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -31,9 +31,12 @@ export default function LoginPage() {
         return;
       }
 
-      const { user } = await signInWithEmailAndPassword(firebase.auth, email.trim(), password);
-      if (!user.emailVerified) {
-        setError("Vérifiez votre adresse e-mail, puis reconnectez-vous.");
+      await signInWithEmailAndPassword(firebase.auth, email.trim(), password);
+      const status = await refreshVerification();
+      if (status !== "verified") {
+        setError(status === "unverified"
+          ? "Vérifiez votre adresse e-mail, puis revenez dans cet onglet."
+          : "Votre session n’a pas pu être actualisée. Réessayez.");
         return;
       }
 
@@ -67,12 +70,13 @@ export default function LoginPage() {
     setError(null);
     setSuccess(null);
     try {
-      await user.reload();
-      if (!user.emailVerified) {
-        setError("L’adresse n’est pas encore vérifiée. Ouvrez le lien reçu par e-mail.");
+      const status = await refreshVerification();
+      if (status !== "verified") {
+        setError(status === "unverified"
+          ? "L’adresse n’est pas encore vérifiée. Ouvrez le lien reçu par e-mail."
+          : "Votre session n’a pas pu être actualisée. Réessayez.");
         return;
       }
-      await user.getIdToken(true);
       router.replace(afterAuthentication());
     } catch (error) {
       setError(firebaseAuthError(error, "Impossible de vérifier l’état de votre adresse e-mail."));
@@ -130,12 +134,17 @@ export default function LoginPage() {
         {user && !emailVerified ? (
           <div className="mt-4 flex flex-wrap justify-center gap-3 text-sm font-semibold text-violet-700">
             <button type="button" disabled={loading} onClick={checkVerification} className="disabled:opacity-70">
-              J’ai vérifié mon e-mail
+              {verificationStatus === "stale" ? "Actualiser ma session" : "J’ai vérifié mon e-mail"}
             </button>
             <button type="button" disabled={loading} onClick={resendVerification} className="disabled:opacity-70">
               Renvoyer le lien
             </button>
           </div>
+        ) : null}
+        {user && emailVerified ? (
+          <button type="button" className="mt-4 text-sm font-semibold text-violet-700" onClick={() => router.replace(afterAuthentication())}>
+            Continuer avec mon compte
+          </button>
         ) : null}
 
         <div className="mt-4 text-center text-sm text-slate-500">
