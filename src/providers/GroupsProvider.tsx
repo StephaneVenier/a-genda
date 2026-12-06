@@ -1,10 +1,19 @@
 "use client";
 
 import { createContext, useEffect, useState } from "react";
-import { collection, doc, onSnapshot, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { FirebaseError } from "firebase/app";
 import { useAuth } from "../hooks/useAuth";
 import { getFirebase } from "../lib/firebase";
 import type { FamilyGroup, GroupMember, GroupRole } from "../services/groups";
+import { watchGroupCollection, watchGroupDocument } from "../services/groupSnapshots";
+
+function groupError(step: string, error: unknown) {
+  const code = error instanceof FirebaseError ? error.code : "unknown";
+  return code === "permission-denied"
+    ? `${step} : accès refusé (permission-denied). Réessayez pour actualiser votre session.`
+    : `${step} : opération impossible (${code}).`;
+}
 
 type GroupsState = {
   groups: FamilyGroup[];
@@ -13,12 +22,14 @@ type GroupsState = {
   currentMemberRole: GroupRole | null;
   loading: boolean;
   error: string | null;
+  retry: () => void;
   setActiveGroup: (id: string) => Promise<void>;
 };
 
 const empty: GroupsState = {
   groups: [], activeGroup: null, activeGroupId: null, currentMemberRole: null,
   loading: false, error: null,
+  retry: () => {},
   setActiveGroup: async () => { throw new Error("No group session"); },
 };
 
@@ -36,6 +47,8 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
   const [saved, setSaved] = useState<{ id: string | null; exists: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     const firebase = getFirebase();
@@ -44,20 +57,21 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
     type Entry = {
       group?: Omit<FamilyGroup, "id" | "members" | "role"> | null;
       members?: GroupMember[];
-      failed?: boolean;
+      error?: string;
       stop: () => void;
     };
     const entries = new Map<string, Entry>();
-    let indexFailed = false;
-    let profileFailed = false;
+    let indexError: string | null = null;
+    let profileError: string | null = null;
+    let indexReady = false;
 
     function publish() {
       const visible: FamilyGroup[] = [];
-      let pending = false;
-      let failed = indexFailed || profileFailed;
+      let pending = !indexReady;
+      let failure = indexError ?? profileError;
       for (const [id, entry] of entries) {
-        if (entry.failed) {
-          failed = true;
+        if (entry.error) {
+          failure ??= entry.error;
           continue;
         }
         if (entry.group === undefined || !entry.members) {
@@ -69,11 +83,11 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
       }
       setGroups(visible.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)));
       setLoading(pending);
-      setError(failed ? "Certaines données de groupe sont indisponibles." : null);
+      setError(failure);
     }
 
-    const stopIndex = onSnapshot(collection(db, "users", uid, "memberships"), { includeMetadataChanges: true }, (snapshot) => {
-      if (snapshot.metadata.fromCache) return;
+    const stopIndex = watchGroupCollection(collection(db, "users", uid, "memberships"), (snapshot) => {
+      indexReady = true;
       const ids = new Set(snapshot.docs.map((item) => item.id));
       for (const [id, entry] of entries) {
         if (!ids.has(id)) {
@@ -86,45 +100,44 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
         const entry: Entry = { stop: () => {} };
         entries.set(id, entry);
         const ref = doc(db, "groups", id);
-        const fail = () => {
-          entry.failed = true;
+        const fail = (step: string, error: unknown) => {
+          entry.error = groupError(step, error);
+          entry.stop();
           publish();
         };
-        const stopGroup = onSnapshot(ref, { includeMetadataChanges: true }, (group) => {
-          if (group.metadata.fromCache) return;
+        const stopGroup = watchGroupDocument(ref, (group) => {
           entry.group = group.exists() ? group.data() as Entry["group"] : null;
           publish();
-        }, fail);
-        const stopMembers = onSnapshot(collection(ref, "members"), { includeMetadataChanges: true }, (members) => {
-          if (members.metadata.fromCache) return;
+        }, (error) => fail("Lecture du groupe", error));
+        const stopMembers = watchGroupCollection(collection(ref, "members"), (members) => {
           entry.members = members.docs.map((member) => member.data() as GroupMember);
           publish();
-        }, fail);
+        }, (error) => fail("Lecture des membres", error));
         entry.stop = () => { stopGroup(); stopMembers(); };
       }
       publish();
-    }, () => {
-      indexFailed = true;
+    }, (error) => {
+      indexReady = true;
+      indexError = groupError("Lecture de vos appartenances", error);
       for (const entry of entries.values()) entry.stop();
       entries.clear();
       publish();
     });
 
-    const stopProfile = onSnapshot(doc(db, "users", uid), { includeMetadataChanges: true }, (profile) => {
-      if (profile.metadata.fromCache) return;
+    const stopProfile = watchGroupDocument(doc(db, "users", uid), (profile) => {
       const id: unknown = profile.data()?.activeGroupId;
       setSaved({ id: typeof id === "string" ? id : null, exists: profile.exists() });
-    }, () => {
-      profileFailed = true;
+    }, (error) => {
+      profileError = groupError("Lecture du groupe actif dans votre profil", error);
       setSaved({ id: null, exists: false });
-      setError("Le groupe actif ne peut pas être enregistré dans le profil.");
+      publish();
     });
     return () => {
       stopIndex();
       stopProfile();
       for (const entry of entries.values()) entry.stop();
     };
-  }, [uid]);
+  }, [attempt, uid]);
 
   const activeGroup = groups.find((group) => group.id === saved?.id) ?? groups[0] ?? null;
   const activeGroupId = activeGroup?.id ?? null;
@@ -139,7 +152,9 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
       if (current.exists() && (current.data().activeGroupId ?? null) === saved.id) {
         transaction.update(ref, { activeGroupId, updatedAt: serverTimestamp() });
       }
-    }).catch(() => setError("Le groupe actif n’a pas pu être mémorisé."));
+    }).then(() => setSelectionError(null)).catch((error: unknown) => {
+      setSelectionError(groupError("Enregistrement du groupe actif", error));
+    });
   }, [activeGroupId, error, loading, saved, uid]);
 
   async function setActiveGroup(id: string) {
@@ -156,10 +171,24 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
     });
   }
 
+  async function retry() {
+    setLoading(true);
+    setError(null);
+    setSelectionError(null);
+    try {
+      const currentUser = getFirebase()?.auth.currentUser;
+      if (currentUser?.uid === uid) await currentUser.getIdToken(true);
+    } catch (error) {
+      setError(groupError("Actualisation de la session", error));
+    } finally {
+      setAttempt((value) => value + 1);
+    }
+  }
+
   return (
     <GroupsContext.Provider value={{
       groups, activeGroup, activeGroupId, currentMemberRole: activeGroup?.role ?? null,
-      loading: loading || !saved, error, setActiveGroup,
+      loading: loading || (!saved && !error), error: error ?? selectionError, setActiveGroup, retry,
     }}>
       {children}
     </GroupsContext.Provider>

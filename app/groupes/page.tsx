@@ -17,7 +17,7 @@ const iconLabels = { home: "Maison", heart: "Cœur", tree: "Plante", star: "Éto
 
 export default function GroupesPage() {
   const { user, profile } = useAuth();
-  const { groups, activeGroup, loading, error, setActiveGroup } = useGroups();
+  const { groups, activeGroup, loading, error, setActiveGroup, retry } = useGroups();
   const dialog = useRef<HTMLDialogElement>(null);
   const [editing, setEditing] = useState<FamilyGroup | null>(null);
   const [settings, setSettings] = useState(initialSettings);
@@ -82,7 +82,14 @@ export default function GroupesPage() {
           action={<button type="button" className={primary} onClick={() => openForm()}>+ Créer un groupe</button>}
         />
         {loading ? <p role="status" className="glass-card p-5">Chargement des groupes…</p> : null}
-        {error || selectionError ? <p role="alert" className="rounded-2xl bg-rose-50 p-4 text-rose-800">{selectionError || error}</p> : null}
+        {error || selectionError ? (
+          <div className="rounded-2xl bg-rose-50 p-4 text-rose-800">
+            <p role="alert">{selectionError || error}</p>
+            <button type="button" className="mt-2 text-sm font-semibold underline" onClick={() => { setSelectionError(""); retry(); }}>
+              Réessayer
+            </button>
+          </div>
+        ) : null}
         {notice ? <p role="status" className="rounded-2xl bg-emerald-50 p-4 text-emerald-800">{notice}</p> : null}
         {!loading && !error && groups.length === 0 ? (
           <section className="glass-card space-y-3 p-5">

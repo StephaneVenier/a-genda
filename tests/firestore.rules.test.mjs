@@ -1,7 +1,9 @@
 import { after, before, test } from "node:test";
+import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, runTransaction, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { isConfirmedSnapshot, watchGroupCollection, watchGroupDocument } from "../src/services/groupSnapshots.ts";
 
 let environment;
 const groupId = "family";
@@ -16,6 +18,26 @@ before(async () => {
   await environment.clearFirestore();
 });
 after(async () => { await environment?.cleanup(); });
+
+function serverSnapshot(label, ref, predicate = () => true) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      stop();
+      reject(new Error(`${label}: no server snapshot`));
+    }, 10000);
+    const watch = ref.type === "document" ? watchGroupDocument : watchGroupCollection;
+    const stop = watch(ref, (snapshot) => {
+      if (!predicate(snapshot)) return;
+      clearTimeout(timer);
+      stop();
+      resolve(snapshot);
+    }, (error) => {
+      clearTimeout(timer);
+      stop();
+      reject(new Error(`${label}: ${error.code}`, { cause: error }));
+    });
+  });
+}
 
 function db(uid, verified = true) {
   return environment.authenticatedContext(uid, { email_verified: verified, email: `${uid}@example.com` }).firestore();
@@ -93,4 +115,54 @@ test("existing profile rules work; active group requires verified membership", a
   await assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), selection));
   await assertFails(getDoc(doc(db("bob"), "users", "alice")));
   await assertSucceeds(updateDoc(doc(db("alice"), "users", "alice"), { activeGroupId: null, updatedAt: serverTimestamp() }));
+});
+
+test("frontend subscriptions discover a newly committed group and restore its active selection", async () => {
+  const alice = db("alice");
+  const id = "live-family";
+  const profile = doc(alice, "users", "alice");
+  const index = collection(profile, "memberships");
+  const group = doc(alice, "groups", id);
+  let stopRaw;
+  let pendingMetadata;
+  try {
+    stopRaw = onSnapshot(index, { includeMetadataChanges: true }, (snapshot) => {
+      if (snapshot.metadata.hasPendingWrites && snapshot.docs.some((item) => item.id === id)) {
+        pendingMetadata = snapshot.metadata;
+      }
+    });
+    await serverSnapshot("initial index", index);
+    const memberships = serverSnapshot("memberships", index, (snapshot) => snapshot.docs.some((item) => item.id === id));
+    const [discovered] = await Promise.all([memberships, createBatch(alice, "alice", id).commit()]);
+    assert.ok(discovered.docs.some((item) => item.id === id));
+    assert.ok(pendingMetadata, "the SDK publishes an optimistic membership before confirmation");
+    assert.equal(pendingMetadata.fromCache, false, "fromCache alone admits the optimistic membership");
+    assert.equal(isConfirmedSnapshot(pendingMetadata), false);
+  } finally {
+    stopRaw?.();
+  }
+
+  const [details, members, account] = await Promise.all([
+    serverSnapshot("group", group),
+    serverSnapshot("members", collection(group, "members")),
+    serverSnapshot("profile", profile),
+  ]);
+  assert.equal(details.data().ownerId, "alice");
+  assert.equal(members.docs[0].data().role, "owner");
+  assert.ok(account.exists());
+
+  await runTransaction(alice, async (transaction) => {
+    await transaction.get(profile);
+    transaction.update(profile, { activeGroupId: id, updatedAt: serverTimestamp() });
+  });
+  assert.equal((await serverSnapshot("active group", profile)).data().activeGroupId, id);
+
+  const bob = db("bob");
+  const foreignGroup = doc(bob, "groups", id);
+  await Promise.all([
+    assert.rejects(serverSnapshot("foreign group", foreignGroup), /permission-denied/),
+    assert.rejects(serverSnapshot("foreign members", collection(foreignGroup, "members")), /permission-denied/),
+    assert.rejects(serverSnapshot("foreign index", collection(bob, "users", "alice", "memberships")), /permission-denied/),
+    assert.rejects(serverSnapshot("unverified token", collection(db("alice", false), "users", "alice", "memberships")), /permission-denied/),
+  ]);
 });
