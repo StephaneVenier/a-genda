@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "../../src/hooks/useAuth";
+import { GroupSelector } from "./group-selector";
 
 const navItems = ["Accueil", "Agenda", "Menus", "Courses", "Ménage", "Groupes", "Profil"];
 const navMap: Record<string, string> = {
@@ -94,11 +95,11 @@ export function AppNavigation() {
                   <p className="text-xs text-slate-500">Accédez à votre compte ou créez-en un pour synchroniser la famille.</p>
                 </div>
               )}
-              <p className="mt-2 text-xs text-slate-500">Modules familiaux en démonstration</p>
               {signOutError ? <p role="alert" className="mt-2 text-xs text-rose-700">Déconnexion impossible. Réessayez.</p> : null}
             </div>
           </div>
 
+          <div className="mt-4"><GroupSelector /></div>
           <nav className="mt-6 space-y-1.5">
             {navItems.map((item) => {
               const href = navMap[item];

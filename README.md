@@ -19,7 +19,7 @@ firebase login
 firebase deploy --only firestore:rules,firestore:indexes --project a-genda-be3d9
 ```
 
-Cette commande publie les règles et la configuration des index versionnées. Vérifiez d’abord les règles et les index existants du projet si la base est déjà utilisée. Les règles autorisent uniquement la lecture, la création et la modification par leur propriétaire des documents `users/{uid}`. Les autres collections sont fermées.
+Cette commande publie les règles et la configuration des index versionnées. Vérifiez d’abord les règles et les index existants du projet si la base est déjà utilisée. Les profils restent privés et les accès aux groupes sont détaillés ci-dessous.
 
 ## Déploiement Vercel
 
@@ -27,6 +27,18 @@ Ajoutez les six variables `NEXT_PUBLIC_FIREBASE_*` définies dans `.env.example`
 
 ## Données de démonstration
 
-L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses, Ménage et Groupes conservent leurs données fictives derrière la connexion avec e-mail vérifié. Les statistiques et préférences affichées dans Profil restent des exemples. Firebase gère l’identité et le document de profil.
+L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses et Ménage conservent leurs données fictives derrière la connexion avec e-mail vérifié. Les statistiques et préférences affichées dans Profil restent des exemples.
+
+## Groupes familiaux
+
+Chaque création écrit le groupe (`groups/{groupId}`), le membre propriétaire (`groups/{groupId}/members/{uid}`) et une entrée privée de découverte (`users/{uid}/memberships/{groupId}`) en une opération atomique. Le groupe actif est mémorisé sous `users/{uid}.activeGroupId`.
+
+Les membres avec une adresse vérifiée peuvent lire leur groupe et ses membres. Les propriétaires et admins peuvent modifier les paramètres autorisés. Les futures collections du groupe (`events`, `meals`, `shoppingItems`, `chores`) sont fermées. Les invitations, les changements de rôle et la suppression sont réservés aux prochains chantiers.
+
+Pour tester les règles, lancez la CLI Firebase avec Java 21 et un projet de démonstration isolé.
+
+```sh
+firebase emulators:exec --only firestore --project demo-agenda-groups "npm run test:rules"
+```
 
 Les anciens comptes Supabase doivent s’inscrire à nouveau. Les migrations SQL historiques se trouvent sous `docs/archive/supabase`.

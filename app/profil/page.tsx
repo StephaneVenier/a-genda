@@ -7,7 +7,6 @@ import { useAuth } from "../../src/hooks/useAuth";
 
 const preferences = [
   { label: "Thème", value: "Clair pastel", tone: "bg-violet-100 text-violet-700" },
-  { label: "Groupe par défaut", value: "Maison", tone: "bg-sky-100 text-sky-700" },
   { label: "Vue agenda par défaut", value: "Mois", tone: "bg-emerald-100 text-emerald-700" },
   { label: "Notifications", value: "Activées", tone: "bg-rose-100 text-rose-700" },
   { label: "Rappels tâches maison", value: "Activés", tone: "bg-amber-100 text-amber-700" },
@@ -200,7 +199,7 @@ export default function ProfilPage() {
                 </span>
               </div>
               <p className="mt-3 text-sm text-slate-500">
-                Agenda, Menus, Courses, Ménage et Groupes affichent des données de démonstration.
+                Agenda, Menus, Courses et Ménage affichent des données de démonstration.
               </p>
             </article>
           </aside>

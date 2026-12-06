@@ -54,7 +54,7 @@ export default function HomePage() {
                     <p className="text-sm font-semibold uppercase tracking-[0.2em] text-violet-500">Connectez votre famille</p>
                     <h2 className="mt-2 text-2xl font-semibold text-slate-900">Accédez à votre compte A-Genda</h2>
                     <p className="mt-2 text-sm text-slate-500">
-                      {user ? "Vérifiez votre adresse e-mail, puis reconnectez-vous." : "Créez un compte pour accéder à votre profil et aux modules de démonstration."}
+                      {user ? "Vérifiez votre adresse e-mail, puis reconnectez-vous." : "Créez un compte pour organiser vos groupes familiaux."}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">

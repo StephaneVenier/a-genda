@@ -1,6 +1,67 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    function verified() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function memberPath(groupId, uid) {
+      return /databases/$(database)/documents/groups/$(groupId)/members/$(uid);
+    }
+
+    function groupPath(groupId) {
+      return /databases/$(database)/documents/groups/$(groupId);
+    }
+
+    function indexPath(groupId, uid) {
+      return /databases/$(database)/documents/users/$(uid)/memberships/$(groupId);
+    }
+
+    function isMember(groupId) {
+      return verified() && exists(memberPath(groupId, request.auth.uid));
+    }
+
+    function createsOwnGroup(groupId, uid) {
+      return verified() && request.auth.uid == uid && !exists(groupPath(groupId))
+        && getAfter(groupPath(groupId)).data.ownerId == uid;
+    }
+
+    match /groups/{groupId} {
+      function validSettings(data) {
+        return data.keys().hasOnly(['name', 'description', 'color', 'icon', 'ownerId', 'createdAt', 'updatedAt'])
+          && data.name is string && data.name.size() > 0 && data.name.size() <= 80
+          && data.description is string && data.description.size() <= 500
+          && data.color in ['violet', 'sky', 'emerald', 'rose']
+          && data.icon in ['home', 'heart', 'tree', 'star']
+          && data.updatedAt == request.time;
+      }
+
+      allow get: if isMember(groupId);
+      allow create: if verified()
+        && validSettings(request.resource.data)
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && getAfter(memberPath(groupId, request.auth.uid)).data.role == 'owner'
+        && getAfter(indexPath(groupId, request.auth.uid)).data.groupId == groupId;
+      allow update: if isMember(groupId)
+        && get(memberPath(groupId, request.auth.uid)).data.role in ['owner', 'admin']
+        && validSettings(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['name', 'description', 'color', 'icon', 'updatedAt']);
+
+      match /members/{uid} {
+        allow get, list: if isMember(groupId);
+        allow create: if createsOwnGroup(groupId, uid)
+          && request.resource.data.keys().hasOnly(['uid', 'role', 'joinedAt', 'displayName'])
+          && request.resource.data.uid == uid
+          && request.resource.data.role == 'owner'
+          && request.resource.data.joinedAt == request.time
+          && request.resource.data.displayName is string
+          && request.resource.data.displayName.size() > 0
+          && request.resource.data.displayName.size() <= 120;
+      }
+    }
+
     match /users/{uid} {
       function isOwner() {
         return request.auth != null && request.auth.uid == uid;
@@ -8,7 +69,7 @@ service cloud.firestore {
 
       function validProfile() {
         let data = request.resource.data;
-        return data.keys().hasOnly(['uid', 'email', 'displayName', 'avatarUrl', 'createdAt', 'updatedAt'])
+        return data.keys().hasOnly(['uid', 'email', 'displayName', 'avatarUrl', 'createdAt', 'updatedAt', 'activeGroupId'])
           && data.uid == uid
           && data.email is string
           && data.email == request.auth.token.email
@@ -21,9 +82,22 @@ service cloud.firestore {
       }
 
       allow get: if isOwner();
-      allow create: if isOwner() && validProfile() && request.resource.data.createdAt == request.time;
+      allow create: if isOwner() && validProfile() && request.resource.data.createdAt == request.time
+        && request.resource.data.get('activeGroupId', null) == null;
       allow update: if isOwner() && resource.data.uid == uid && validProfile()
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['activeGroupId'])
+          || (verified() && (request.resource.data.get('activeGroupId', null) == null
+            || (request.resource.data.activeGroupId is string
+              && isMember(request.resource.data.activeGroupId)))));
+
+      match /memberships/{groupId} {
+        allow get, list: if isOwner() && verified();
+        allow create: if createsOwnGroup(groupId, uid)
+          && request.resource.data.keys().hasOnly(['groupId'])
+          && request.resource.data.groupId == groupId
+          && getAfter(memberPath(groupId, uid)).data.role == 'owner';
+      }
     }
 
     match /{document=**} {
