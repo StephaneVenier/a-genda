@@ -39,6 +39,10 @@ La suppression passe par une route serveur qui vérifie le jeton Firebase, le pr
 
 Sur Vercel, configurez le secret serveur `FIREBASE_ADMIN_SERVICE_ACCOUNT_JSON` avec le JSON d’un compte de service dédié au projet `a-genda-be3d9`, puis redéployez. Ce compte doit pouvoir lire les utilisateurs Firebase Auth (vérification de la révocation) et lire/écrire dans Firestore. Utilisez des identifiants par défaut (ADC) si la plateforme fournit déjà une identité serveur autorisée. Gardez cette configuration hors de Git et des variables `NEXT_PUBLIC_*`.
 
+Le projet fixe Node.js à `24.x` dans `package.json`. Dans les variables d’environnement du projet **A-Genda** sur Vercel, ajoutez `NODE_OPTIONS=--experimental-require-module` pour **Production** et les environnements **Preview** utilisés. Si `NODE_OPTIONS` existe déjà, conservez ses autres options et remplacez tout `--no-experimental-require-module` par `--experimental-require-module`. Redéployez après le changement. [Configuration Node.js de Vercel](https://vercel.com/docs/functions/runtimes/node-js/advanced-node-configuration#experimental-nodejs-require-of-es-module)
+
+Next.js externalise Firebase Admin sur le serveur. Son module Auth dépend de `jwks-rsa`, qui charge `jose` (ESM) via `require()`. L’option ci-dessus active cette interopérabilité sur Vercel.
+
 Pour tester les règles, lancez la CLI Firebase avec Java 21 et un projet de démonstration isolé.
 
 ```sh
