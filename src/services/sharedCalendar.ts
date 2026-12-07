@@ -6,6 +6,7 @@ import { GroupDeletionError as CalendarError } from "./deleteFamilyGroup.ts";
 import { findOccurrence, remainingRule } from "../lib/recurrence.ts";
 import type { Series } from "../lib/recurrence.ts";
 import { readRule, seriesError, seriesFields, setException } from "./calendarSeries.ts";
+import { customCategoryId, customPrefix, paletteColor } from "../lib/calendarCategories.ts";
 
 const invalid = (code = "invalid-fields") => new CalendarError(400, code);
 const validId = (id: unknown): id is string =>
@@ -19,7 +20,7 @@ function field(data: Record<string, unknown>, key: string, max: number, required
 
 export function eventInput(data: Record<string, unknown>) {
   const { allDay, category, attribution } = data;
-  if (typeof allDay !== "boolean" || typeof category !== "string" || !Object.hasOwn(categories, category) ||
+  if (typeof allDay !== "boolean" || typeof category !== "string" || (!Object.hasOwn(categories, category) && !customCategoryId(category)) ||
       (attribution !== "group" && attribution !== "people") || !Array.isArray(data.people) || data.people.length > 30) throw invalid();
   const people: PersonRef[] = data.people.map((person: unknown) => {
     if (!person || typeof person !== "object" || !("kind" in person) || !("id" in person) ||
@@ -40,8 +41,9 @@ export function eventInput(data: Record<string, unknown>) {
   } catch { throw invalid("invalid-date"); }
   return {
     title: field(data, "title", 120, true), description: field(data, "description", 2000),
-    location: field(data, "location", 160), allDay, category: category as Category,
-    color: categories[category as Category][1], attribution, people, startAt, endAt,
+    location: field(data, "location", 160), allDay, category,
+    color: Object.hasOwn(categories, category) ? categories[category as Category][1] : "gray",
+    categoryLabel: null as string | null, attribution, people, startAt, endAt,
     startDate: allDay ? start : null, endDate: allDay ? end : null, timeZone: zone,
   };
 }
@@ -50,12 +52,13 @@ type StoredEvent = ReturnType<typeof eventInput> & { createdBy: string; createdA
 
 export async function writeCalendar(
   db: Firestore, actor: { uid: string; email_verified?: boolean }, groupId: string,
-  resource: "events" | "familyProfiles", action: "create" | "update" | "delete",
+  resource: "events" | "familyProfiles" | "calendarCategories", action: "create" | "update" | "delete",
   id: unknown, data: Record<string, unknown>,
 ) {
   if (!actor.email_verified) throw new CalendarError(403, "forbidden");
-  if (!/^[A-Za-z0-9]{20}$/.test(groupId) || !["events", "familyProfiles"].includes(resource) ||
+  if (!/^[A-Za-z0-9]{20}$/.test(groupId) || !["events", "familyProfiles", "calendarCategories"].includes(resource) ||
       !["create", "update", "delete"].includes(action) || (action !== "create" && !validId(id))) throw invalid();
+  if (resource === "calendarCategories" && action !== "create" && !customCategoryId(customPrefix + id)) throw invalid("invalid-category");
   const group = db.collection("groups").doc(groupId);
   const items = group.collection(resource);
   const ref = action === "create" ? items.doc() : items.doc(id as string);
@@ -66,7 +69,7 @@ export async function writeCalendar(
     if (!parent.exists || membership.get("uid") !== actor.uid || !["owner", "admin", "member"].includes(membership.get("role"))) {
       throw new CalendarError(403, "forbidden");
     }
-    if (resource === "familyProfiles" && (action === "delete" || !["owner", "admin"].includes(membership.get("role")))) {
+    if (resource !== "events" && (action === "delete" || !["owner", "admin"].includes(membership.get("role")))) {
       throw new CalendarError(403, "forbidden");
     }
     if (action !== "create" && !previous.exists) throw new CalendarError(404, "not-found");
@@ -95,12 +98,32 @@ export async function writeCalendar(
       return;
     }
     let values;
-    if (resource === "familyProfiles") {
+    if (resource === "calendarCategories") {
+      if (!paletteColor(data.color) || typeof data.archived !== "boolean" || (action === "create" && data.archived)) {
+        throw invalid("invalid-category");
+      }
+      const name = field(data, "name", 40, true);
+      if (/[\p{Cc}\p{Cf}]/u.test(name)) throw invalid("invalid-category");
+      values = { name, color: data.color, archived: data.archived, updatedBy: actor.uid };
+    } else if (resource === "familyProfiles") {
       if (!profileColors.includes(data.color as ProfileColor) || typeof data.archived !== "boolean") throw invalid();
       values = { displayName: field(data, "displayName", 80, true), avatar: field(data, "avatar", 12), color: data.color, archived: data.archived };
     } else {
       const event = eventInput(data);
       const exception = series && slot ? series.exceptions.find((item) => item.key === slot.key)?.replacement : undefined;
+      if (customCategoryId(event.category)) {
+        const historicEvent = scope === "one" && exception ? exception : previous.data();
+        if (historicEvent?.category === event.category) {
+          event.categoryLabel = historicEvent.categoryLabel ?? null;
+          event.color = paletteColor(historicEvent.color) ? historicEvent.color : "gray";
+        } else {
+          const category = await tx.get(group.collection("calendarCategories").doc(event.category.slice(customPrefix.length)));
+          if (!category.exists || category.get("archived") !== false || !paletteColor(category.get("color")) ||
+              typeof category.get("name") !== "string") throw invalid("invalid-category");
+          event.categoryLabel = category.get("name");
+          event.color = category.get("color");
+        }
+      }
       const historic: PersonRef[] = scope === "one" && exception ? exception.people : previous.get("people") ?? [];
       await Promise.all(event.people.map(async ({ kind, id }) => {
         if (historic.some((person) => person.kind === kind && person.id === id)) return;

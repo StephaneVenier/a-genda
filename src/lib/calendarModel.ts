@@ -25,7 +25,7 @@ export type FamilyProfile = {
 export type CalendarEvent = {
   id: string; title: string; description: string; location: string;
   startAt: Timestamp; endAt: Timestamp; allDay: boolean; startDate: string | null; endDate: string | null;
-  timeZone: string; category: Category; color: string;
+  timeZone: string; category: string; color: string; categoryLabel?: string | null;
   attribution: "group" | "people"; people: PersonRef[];
   createdBy: string; updatedBy: string; createdAt: Timestamp; updatedAt: Timestamp;
   recurrence?: OccurrenceInfo;

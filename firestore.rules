@@ -60,6 +60,10 @@ service cloud.firestore {
         allow list: if isMember(groupId) && request.query.limit <= 201;
       }
 
+      match /calendarCategories/{categoryId} {
+        allow get, list: if isMember(groupId);
+      }
+
       match /members/{uid} {
         allow get, list: if isMember(groupId);
         allow delete: if false;

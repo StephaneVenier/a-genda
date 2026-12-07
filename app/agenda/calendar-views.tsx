@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { categories, parisInstant, parisLocal, zone } from "../../src/lib/calendarModel";
+import { parisInstant, parisLocal, zone } from "../../src/lib/calendarModel";
+import { categoryDisplay } from "../../src/lib/calendarCategories";
 import type { CalendarEvent } from "../../src/lib/calendarModel";
 import { civilDate, layoutIntervals, midnight, overlapsDays, plusDays, sliceDay } from "../../src/lib/calendarViews";
 
@@ -52,7 +53,7 @@ export function EventList({ days, events, open, attribution, showEmpty = false }
         {!entries.length ? <p className="text-sm text-slate-600">Aucun événement ce jour.</p> : null}
         <ul className="space-y-1">
           {entries.map(({ item }) => <li key={item.id}>
-            <button type="button" onClick={() => open(item)} className={`w-full rounded-xl px-3 py-2 text-left ${categories[item.category][2]}`}>
+            <button type="button" onClick={() => open(item)} className={`w-full rounded-xl px-3 py-2 text-left ${categoryDisplay(item).style}`}>
               <span className="block text-xs font-medium">{timeForDay(item, day)}</span>
               <strong className="block break-words text-sm">{item.recurrence ? "↻ " : ""}{item.title}</strong>
               <span className="block break-words text-xs">{attribution(item)}{item.location ? " · " + item.location : ""}</span>
@@ -80,13 +81,13 @@ export function MonthView({ days, events, selected, now, open, select }: Props) 
             className="flex w-full flex-col items-center justify-center rounded-md text-xs lg:flex-row lg:justify-start">
             <span className={`grid size-6 place-items-center rounded-full ${isToday ? "bg-violet-700 font-bold text-white" : "font-semibold"}`}>{day.getUTCDate()}</span>
             {entries.length ? <span className="flex max-w-full items-center gap-0.5 lg:hidden" aria-hidden="true">
-              {entries.slice(0, 2).map(({ item }) => <span key={item.id} className={`size-1.5 rounded-full border border-current ${categories[item.category][2]}`} />)}
+              {entries.slice(0, 2).map(({ item }) => <span key={item.id} className={`size-1.5 rounded-full border border-current ${categoryDisplay(item).style}`} />)}
               {entries.length > 2 ? <span className="text-[9px]">+{entries.length - 2}</span> : null}
             </span> : null}
           </button>
           <div className="hidden space-y-0.5 lg:block">
             {entries.slice(0, 2).map(({ item, from }) => <button key={item.id} type="button" title={item.title}
-              onClick={() => open(item)} className={`block w-full truncate rounded px-1 py-1 text-left text-xs ${categories[item.category][2]}`}>
+              onClick={() => open(item)} className={`block w-full truncate rounded px-1 py-1 text-left text-xs ${categoryDisplay(item).style}`}>
               {item.recurrence ? "↻ " : ""}{item.allDay ? "" : time.format(from) + " "}{item.title}
             </button>)}
             {entries.length > 2 ? <button type="button" className="text-xs font-semibold text-violet-800" onClick={() => select(day)}>+{entries.length - 2} de plus</button> : null}
@@ -126,7 +127,7 @@ export function TimeGrid({ days, events, selected, now, open, select, create }: 
               </button>
               <div className="h-20 space-y-0.5 overflow-auto" aria-label="Journées entières et événements sur plusieurs jours">
                 {banners.map(({ item }) => <button key={item.id} type="button" onClick={() => open(item)} title={item.title}
-                  className={`block w-full truncate rounded px-1 text-left text-xs ${categories[item.category][2]}`}>{item.recurrence ? "↻ " : ""}{item.title}</button>)}
+                  className={`block w-full truncate rounded px-1 text-left text-xs ${categoryDisplay(item).style}`}>{item.recurrence ? "↻ " : ""}{item.title}</button>)}
               </div>
             </div>
             <div className="relative" style={{ height: hours * hourHeight }}>
@@ -152,7 +153,7 @@ export function TimeGrid({ days, events, selected, now, open, select, create }: 
                   aria-label={`${item.title}, ${timeForDay(item, day)}`} title={`${item.title} · ${timeForDay(item, day)}`}
                   style={{ top: (from - start) / hour * hourHeight, height: (to - from) / hour * hourHeight, minHeight: 0,
                     left: `${lane / lanes * 100}%`, width: `${100 / lanes}%` }}
-                  className={`pointer-events-auto absolute overflow-hidden rounded border border-white px-1 text-left text-xs font-semibold ${categories[item.category][2]}`}>
+                  className={`pointer-events-auto absolute overflow-hidden rounded border border-white px-1 text-left text-xs font-semibold ${categoryDisplay(item).style}`}>
                   <span className="block truncate">{item.recurrence ? "↻ " : ""}{item.title}</span><span className="block truncate font-normal">{timeForDay(item, day)}</span>
                 </button>)}
               </div>

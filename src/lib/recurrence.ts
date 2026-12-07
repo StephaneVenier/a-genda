@@ -32,7 +32,7 @@ export type OccurrenceInfo = {
   masterId: string; key: string; revision: number; rule: Rule;
   original: { start: string; end: string };
   schedule: Schedule;
-  template: Pick<CalendarEvent, "title" | "location" | "description" | "allDay" | "category" | "attribution" | "people"> &
+  template: Pick<CalendarEvent, "title" | "location" | "description" | "allDay" | "category" | "categoryLabel" | "color" | "attribution" | "people"> &
     { start: string; end: string };
 };
 
@@ -145,7 +145,8 @@ export function expandEvents(
         original: { start: parisLocal(slot.start), end: parisLocal(slot.end) },
         schedule: { start: series.start, end: series.end, before: series.before, rule: series.rule },
         template: { title: event.title, description: event.description, location: event.location, allDay: event.allDay,
-          category: event.category, people: event.people, attribution: event.attribution, start: series.start, end: series.end } },
+          category: event.category, categoryLabel: event.categoryLabel, color: event.color,
+          people: event.people, attribution: event.attribution, start: series.start, end: series.end } },
     });
     for (const [key, item] of exceptions) {
       if (item && overlaps(item.startAt.toMillis(), item.endAt.toMillis())) {

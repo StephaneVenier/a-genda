@@ -7,10 +7,12 @@ import { watchGroupCollection } from "../services/groupSnapshots";
 import type { CalendarEvent, FamilyProfile } from "../lib/calendarModel";
 import { expandEvents, resultLimit } from "../lib/recurrence";
 import type { Series } from "../lib/recurrence";
+import type { CustomCategory } from "../lib/calendarCategories";
 
 export function useCalendarData(groupId: string, start?: number, end?: number) {
   const [profiles, setProfiles] = useState<{ groupId: string; items: FamilyProfile[]; error: boolean }>();
   const [events, setEvents] = useState<{ key: string; items: CalendarEvent[]; error: boolean; incomplete?: boolean }>();
+  const [categories, setCategories] = useState<{ groupId: string; items: CustomCategory[]; error: boolean }>();
   const key = `${groupId}:${start}:${end}`;
   useEffect(() => {
     const firebase = getFirebase();
@@ -31,8 +33,18 @@ export function useCalendarData(groupId: string, start?: number, end?: number) {
       setEvents({ key, ...expandEvents(docs, start, end, Timestamp.fromMillis), error: false });
     }, () => setEvents({ key, items: [], error: true }));
   }, [groupId, start, end, key]);
+  const agenda = start !== undefined && end !== undefined;
+  useEffect(() => {
+    const firebase = getFirebase();
+    if (!firebase || !groupId || !agenda) return;
+    return watchGroupCollection(collection(firebase.db, "groups", groupId, "calendarCategories"), (snapshot) => {
+      setCategories({ groupId, items: snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as CustomCategory)
+        .sort((a, b) => a.name.localeCompare(b.name, "fr")), error: false });
+    }, () => setCategories({ groupId, items: [], error: true }));
+  }, [groupId, agenda]);
   return {
     profiles: profiles?.groupId === groupId ? profiles : undefined,
     events: events?.key === key ? events : undefined,
+    customCategories: categories?.groupId === groupId ? categories : undefined,
   };
 }

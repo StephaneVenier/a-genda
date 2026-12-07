@@ -1,6 +1,6 @@
 import type { User } from "firebase/auth";
 
-export async function saveCalendar(user: User, groupId: string, resource: "events" | "familyProfiles",
+export async function saveCalendar(user: User, groupId: string, resource: "events" | "familyProfiles" | "calendarCategories",
   action: "create" | "update" | "delete", id: string | undefined, data: object) {
   const result = await fetch(`/api/groups/${encodeURIComponent(groupId)}/calendar`, {
     method: "POST",
@@ -12,6 +12,7 @@ export async function saveCalendar(user: User, groupId: string, resource: "event
   const messages: Record<string, string> = {
     "invalid-date": "Vérifiez les dates et heures. La fin doit suivre le début et les heures inexistantes sont refusées.",
     "invalid-person": "Une personne sélectionnée n’est plus disponible dans le groupe.",
+    "invalid-category": "Vérifiez la catégorie : elle est indisponible, archivée ou invalide.",
     "invalid-fields": "Vérifiez les champs du formulaire.",
     "invalid-recurrence": "Vérifiez la fréquence, l’intervalle et la fin. En mode hebdomadaire, sélectionnez aussi le jour du début.",
     "series-duration": "Un événement récurrent peut s’étendre sur 31 jours civils maximum.",
