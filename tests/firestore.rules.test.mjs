@@ -7,6 +7,7 @@ import { isConfirmedSnapshot, watchGroupCollection, watchGroupDocument } from ".
 import { deleteApp, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { deleteFamilyGroup } from "../src/services/deleteFamilyGroup.ts";
+import { administerMember } from "../src/services/groupAdministration.ts";
 import { manageInvitations, redeemInvitation } from "../src/services/invitations.ts";
 import { afterAuthentication, forgetInvitation, pendingInvitation, rememberInvitation } from "../src/lib/invitationContinuation.ts";
 
@@ -196,7 +197,7 @@ test("direct and partial deletes are denied; server deletes only a verified sole
   const nested = "nestedGroup000000000";
   const profile = doc(alice, "users", "alice");
   const reference = (id) => admin.collection("groups").doc(id);
-  const call = (id, identity = actor) => deleteFamilyGroup(admin, identity, id);
+  const call = (id, identity = actor) => deleteFamilyGroup(admin, identity, id, settings.name);
 
   try {
     for (const id of [empty, shared, populated, nested]) {
@@ -219,7 +220,7 @@ test("direct and partial deletes are denied; server deletes only a verified sole
     await assert.rejects(call(empty, { uid: "bob", email_verified: true }), { code: "forbidden" });
     await assert.rejects(call(shared, { uid: "bob", email_verified: true }), { code: "forbidden" });
     await assert.rejects(call(empty, { uid: "alice", email_verified: false }), { code: "forbidden" });
-    await assert.rejects(call(shared), { code: "group-has-other-members" });
+    await assert.rejects(call(shared), { code: "inconsistent-membership" });
     await assert.rejects(call(populated), { code: "group-has-data" });
     await assert.rejects(call(nested), { code: "group-has-data" });
     for (const id of [shared, populated, nested]) {
@@ -284,7 +285,7 @@ test("invitation roles, expiry, consent, single use, rate limiting and group del
     assert.equal((await admin.doc(`users/${winner}`).get()).get("activeGroupId"), group);
     assert.equal((await ref.get()).get("acceptedBy"), winner);
     await assert.rejects(redeem("racer", shared.token), { code: "accepted" });
-    await assert.rejects(deleteFamilyGroup(admin, actor("alice"), group), { code: "group-has-other-members" });
+    await assert.rejects(deleteFamilyGroup(admin, actor("alice"), group, "Famille"), { code: "inconsistent-membership" });
 
     const expiring = await invite("alice", solo);
     const [expiry] = await manage("alice", solo, "list");
@@ -298,11 +299,76 @@ test("invitation roles, expiry, consent, single use, rate limiting and group del
     await assert.rejects(redeem("racer", revoked.token), { code: "revoked" });
 
     const deleted = await invite("alice", solo);
-    await deleteFamilyGroup(admin, actor("alice"), solo);
+    await deleteFamilyGroup(admin, actor("alice"), solo, "Famille");
     assert.equal((await admin.collection("groupInvitations").where("groupId", "==", solo).get()).size, 0);
     await assert.rejects(redeem("racer", deleted.token), { code: "invalid" });
     for (let i = 0; i < 20; i++) await assert.rejects(redeem("limited", "invalid"), { code: "invalid" });
     await assert.rejects(redeem("limited", revoked.token), { code: "rate-limit" });
+  } finally {
+    await admin.terminate();
+    await deleteApp(app);
+  }
+});
+
+test("member administration enforces roles, cleans references and serializes transfers", async () => {
+  const app = initializeApp({ projectId: "demo-agenda-groups" }, "admin-tests");
+  const admin = getFirestore(app);
+  const id = "adminGroup0000000000";
+  const group = admin.doc(`groups/${id}`);
+  const member = (uid) => group.collection("members").doc(uid);
+  const profile = (uid) => admin.doc(`users/${uid}`);
+  const index = (uid) => profile(uid).collection("memberships").doc(id);
+  const actor = (uid) => ({ uid, email_verified: true });
+  const act = (uid, action, target = uid) => administerMember(admin, actor(uid), id, action, target);
+  try {
+    await createBatch(db("alice"), "alice", id).commit();
+    const seed = admin.batch();
+    for (const [uid, role] of [["first", "admin"], ["second", "admin"], ["guest", "member"], ["candidate", "member"]]) {
+      seed.set(member(uid), { uid, role });
+      seed.set(profile(uid), { activeGroupId: id });
+      seed.set(index(uid), { groupId: id });
+    }
+    await seed.commit();
+    await manageInvitations(admin, actor("first"), id, "create");
+    await assert.rejects(act("first", "remove", "second"), { code: "forbidden" });
+    await assert.rejects(act("first", "promote", "guest"), { code: "forbidden" });
+    await assert.rejects(act("outsider", "remove", "guest"), { code: "forbidden" });
+    await assert.rejects(act("alice", "leave"), { code: "forbidden" });
+    await act("alice", "promote", "guest");
+    assert.equal((await member("guest").get()).get("role"), "admin");
+    await act("alice", "demote", "guest");
+    assert.equal((await member("guest").get()).get("role"), "member");
+    await act("second", "remove", "guest");
+    assert.equal((await member("guest").get()).exists, false);
+    assert.equal((await index("guest").get()).exists, false);
+    assert.equal((await profile("guest").get()).get("activeGroupId"), null);
+    await assertFails(getDoc(doc(db("guest"), "groups", id)));
+    await act("first", "leave");
+    assert.equal((await manageInvitations(admin, actor("alice"), id, "list"))[0].status, "revoked");
+    assert.equal((await index("first").get()).exists, false);
+
+    const race = await Promise.allSettled([act("alice", "transfer", "second"), act("alice", "transfer", "candidate")]);
+    assert.equal(race.filter((item) => item.status === "fulfilled").length, 1);
+    const owner = (await group.get()).get("ownerId");
+    const owners = await group.collection("members").where("role", "==", "owner").get();
+    assert.deepEqual(owners.docs.map((item) => item.id), [owner]);
+    assert.equal((await member("alice").get()).get("role"), "admin");
+    assert.equal((await index(owner).get()).get("groupId"), id);
+    assert.equal((await index("alice").get()).get("groupId"), id);
+
+    await assert.rejects(deleteFamilyGroup(admin, actor("alice"), id, settings.name), { code: "forbidden" });
+    await assert.rejects(deleteFamilyGroup(admin, actor(owner), id, "Mauvais nom"), { code: "name-mismatch" });
+    const event = group.collection("events").doc("example");
+    await event.set({ title: "Test" });
+    await assert.rejects(deleteFamilyGroup(admin, actor(owner), id, settings.name), { code: "group-has-data" });
+    assert.equal((await index(owner).get()).exists, true);
+    await event.delete();
+    await deleteFamilyGroup(admin, actor(owner), id, settings.name);
+    assert.equal((await group.get()).exists, false);
+    assert.equal((await group.collection("members").get()).size, 0);
+    for (const uid of ["alice", "second", "candidate"]) assert.equal((await index(uid).get()).exists, false);
+    assert.equal((await profile(owner).get()).get("activeGroupId"), null);
+    assert.equal((await admin.collection("groupInvitations").where("groupId", "==", id).get()).size, 0);
   } finally {
     await admin.terminate();
     await deleteApp(app);

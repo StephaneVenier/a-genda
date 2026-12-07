@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useEffect, useState } from "react";
-import { collection, doc, runTransaction, serverTimestamp } from "firebase/firestore";
+import { collection, doc, getDocFromServer, runTransaction, serverTimestamp } from "firebase/firestore";
 import { FirebaseError } from "firebase/app";
 import { useAuth } from "../hooks/useAuth";
 import { getFirebase } from "../lib/firebase";
@@ -101,9 +101,18 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
         const entry: Entry = { stop: () => {} };
         entries.set(id, entry);
         const ref = doc(db, "groups", id);
-        const fail = (step: string, error: unknown) => {
-          entry.error = groupError(step, error);
+        const fail = async (step: string, error: unknown) => {
           entry.stop();
+          entry.group = null;
+          entry.members = [];
+          publish();
+          if (error instanceof FirebaseError && error.code === "permission-denied") {
+            // A revocation can reach the group listeners before the private index listener.
+            const index = await getDocFromServer(doc(db, "users", uid, "memberships", id)).catch(() => null);
+            if (index && !index.exists()) return;
+          }
+          if (entries.get(id) !== entry) return;
+          entry.error = groupError(step, error);
           publish();
         };
         const stopGroup = watchGroupDocument(ref, (group) => {
@@ -137,6 +146,7 @@ function GroupSession({ uid, children }: { uid: string; children: React.ReactNod
       stopIndex();
       stopProfile();
       for (const entry of entries.values()) entry.stop();
+      entries.clear();
     };
   }, [attempt, uid]);
 

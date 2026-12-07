@@ -52,17 +52,31 @@ export function updateGroup(db: Firestore, id: string, settings: GroupSettings) 
   return updateDoc(doc(db, "groups", id), { ...settings, updatedAt: serverTimestamp() });
 }
 
-export async function requestGroupDeletion(id: string, token: string) {
+export async function requestGroupDeletion(id: string, token: string, name: string) {
+  return groupRequest(id, token, "DELETE", { name });
+}
+
+export async function requestMemberAction(id: string, token: string, action: string, memberId: string) {
+  return groupRequest(id, token, "PATCH", { action, memberId });
+}
+
+async function groupRequest(id: string, token: string, method: "DELETE" | "PATCH", body: object) {
   const response = await fetch(`/api/groups/${encodeURIComponent(id)}`, {
-    method: "DELETE",
-    headers: { Authorization: `Bearer ${token}` },
+    method,
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
   if (response.ok) return;
 
   const error = await response.json().catch(() => null);
   switch (error?.code) {
-    case "group-has-other-members":
-      throw new Error("Seuls les groupes dont vous êtes l’unique membre peuvent être supprimés.");
+    case "name-mismatch":
+      throw new Error("Le nom saisi ne correspond pas au nom actuel du groupe.");
+    case "operation-too-large":
+      throw new Error("Le groupe dépasse la taille maximale pour cette opération atomique.");
+    case "role-changed":
+    case "member-not-found":
+      throw new Error("La liste des membres a changé. Vérifiez-la puis réessayez.");
     case "group-has-data":
       throw new Error("Ce groupe contient des données et ne peut pas être supprimé.");
     case "inconsistent-membership":
@@ -71,8 +85,8 @@ export async function requestGroupDeletion(id: string, token: string) {
       throw new Error("Le groupe est introuvable. Actualisez la liste.");
     case "unauthenticated":
     case "forbidden":
-      throw new Error("Votre session ne permet pas de supprimer ce groupe.");
+      throw new Error("Votre session ou votre rôle ne permet pas cette action.");
     default:
-      throw new Error("La suppression est indisponible. Réessayez plus tard.");
+      throw new Error("Cette opération est indisponible. Réessayez plus tard.");
   }
 }

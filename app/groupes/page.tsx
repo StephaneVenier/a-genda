@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { InvitationDialog } from "./invitation-dialog";
+import { MemberActions } from "./member-actions";
 import { rememberInvitation } from "../../src/lib/invitationContinuation";
 import type { FormEvent } from "react";
 import { PageHeader } from "../_components/page-header";
@@ -34,6 +35,7 @@ function GroupsContent() {
   const [deleting, setDeleting] = useState<FamilyGroup | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [deleteName, setDeleteName] = useState("");
   const [editing, setEditing] = useState<FamilyGroup | null>(null);
   const [settings, setSettings] = useState(initialSettings);
   const [saving, setSaving] = useState(false);
@@ -101,6 +103,7 @@ function GroupsContent() {
 
   function confirmDeletion(group: FamilyGroup) {
     setDeleting(group);
+    setDeleteName("");
     setDeleteError("");
     setNotice("");
     deleteDialog.current?.showModal();
@@ -108,12 +111,12 @@ function GroupsContent() {
 
   async function removeGroup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!user || !deleting || deletionPending.current) return;
+    if (!user || !deleting || deleteName !== deleting.name || deletionPending.current) return;
     deletionPending.current = true;
     setDeleteBusy(true);
     setDeleteError("");
     try {
-      await requestGroupDeletion(deleting.id, await user.getIdToken());
+      await requestGroupDeletion(deleting.id, await user.getIdToken(), deleteName);
       deleteDialog.current?.close();
       setNotice(`Le groupe « ${deleting.name} » a été supprimé.`);
     } catch (error) {
@@ -202,6 +205,7 @@ function GroupsContent() {
                   <li key={member.uid} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-violet-50 px-4 py-3">
                     <span className="min-w-0 break-words font-medium">{member.displayName || "Membre"}{member.uid === user?.uid ? " (vous)" : ""}</span>
                     <span className="rounded-full bg-white px-3 py-1 text-xs font-semibold text-violet-800">{roleLabels[member.role]}</span>
+                    {user ? <MemberActions key={activeGroup.id} group={activeGroup} member={member} user={user} onSuccess={setNotice} /> : null}
                   </li>
                 ))}
               </ul>
@@ -215,13 +219,16 @@ function GroupsContent() {
         className="fixed inset-x-0 bottom-0 m-0 max-h-[90dvh] w-full max-w-none overflow-auto rounded-t-3xl bg-white p-5 shadow-xl backdrop:bg-slate-900/35 sm:inset-0 sm:m-auto sm:max-w-lg sm:rounded-3xl">
         <h2 id="group-delete-title" className="break-words text-xl font-semibold">Supprimer « {deleting?.name} » ?</h2>
         <p id="group-delete-description" className="mt-3 text-sm text-slate-600">
-          Cette action est irréversible. Seul un groupe sans données et dont vous êtes l’unique membre peut être supprimé.
+          Cette action est irréversible et retirera l’accès à tous les membres. Seuls les groupes sans données métier peuvent être supprimés.
         </p>
         <form onSubmit={removeGroup} className="mt-4 space-y-4">
+          <label className="block text-sm font-semibold">Saisissez le nom exact du groupe
+            <input className={field} value={deleteName} onChange={(event) => setDeleteName(event.target.value)} autoComplete="off" disabled={deleteBusy} required />
+          </label>
           {deleteError ? <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{deleteError}</p> : null}
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" autoFocus disabled={deleteBusy} onClick={() => deleteDialog.current?.close()} className={secondary}>Annuler</button>
-            <button type="submit" disabled={deleteBusy} className="rounded-2xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60">
+            <button type="submit" disabled={deleteBusy || deleteName !== deleting?.name} className="rounded-2xl bg-rose-700 px-4 py-2 text-sm font-semibold text-white hover:bg-rose-800 disabled:opacity-60">
               {deleteBusy ? "Suppression…" : "Supprimer définitivement"}
             </button>
           </div>
