@@ -31,6 +31,12 @@ L’accueil public affiche un aperçu de démonstration. Agenda, Menus, Courses 
 
 ## Groupes familiaux
 
+L’agenda partagé et les profils sans compte utilisent `groups/{groupId}/events` et `groups/{groupId}/familyProfiles`. Firestore autorise la lecture aux membres vérifiés. La route `POST /api/groups/{groupId}/calendar` valide les écritures avec Firebase Admin dans une transaction qui relit le membre et le groupe. Les références aux comptes et profils sont typées séparément. Les attributions historiques restent valides lors de la modification du même événement.
+
+Les horaires s’interprètent en Europe/Paris et sont stockés en timestamps. Les journées entières conservent aussi leurs dates civiles. La fin est exclusive. Une heure inexistante au passage à l’heure d’été est refusée et une heure répétée à l’automne utilise sa première occurrence. Le document conserve le fuseau pour préparer une future configuration par groupe.
+
+L’Agenda charge la semaine ou le mois demandé avec l’index composite `endAt, startAt`. Un événement chevauchant la période est inclus si sa fin dépasse le début de la période et si son début précède la fin de la période. La liste affiche jusqu’à 200 résultats. Les événements et profils, y compris archivés, empêchent la suppression du groupe.
+
 Configurez `NEXT_PUBLIC_APP_ORIGIN` dans Vercel avec l’origine HTTPS de confiance d’A-Genda (par exemple `https://a-genda.example.com`), puis redéployez pour activer la génération des liens. Les liens ne fonctionnent que pour un compte vérifié qui confirme explicitement l’invitation. Le secret placé dans le fragment n’est pas envoyé au serveur lors de l’ouverture du lien. L’onglet conserve le parcours pendant une heure. Si la vérification d’adresse s’ouvre ailleurs, revenez à l’onglet initial ou rouvrez le lien reçu.
 
 Les collections `groupInvitations` et `invitationAttempts` sont réservées au serveur. Les invitations sont identifiées par les empreintes des secrets et expirent après sept jours. La liste affiche le statut expiré d’après la date serveur, sans tâche planifiée. Les invitations restent consultables par les gestionnaires, avec un plafond de 100 historiques par groupe. La suppression d’un groupe éligible efface ses invitations dans la même transaction.

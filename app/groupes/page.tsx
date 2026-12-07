@@ -4,6 +4,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { InvitationDialog } from "./invitation-dialog";
 import { MemberActions } from "./member-actions";
+import { FamilyProfiles } from "./family-profiles";
 import { rememberInvitation } from "../../src/lib/invitationContinuation";
 import type { FormEvent } from "react";
 import { PageHeader } from "../_components/page-header";
@@ -198,6 +199,7 @@ function GroupsContent() {
             })}
           </div>
           {activeGroup ? (
+            <div className="min-w-0 space-y-4">
             <section className="glass-card h-fit space-y-3 p-5">
               <h2 className="break-words text-xl font-semibold">Membres de {activeGroup.name}</h2>
               <ul className="space-y-2">
@@ -210,6 +212,8 @@ function GroupsContent() {
                 ))}
               </ul>
             </section>
+            <FamilyProfiles key={activeGroup.id} groupId={activeGroup.id} canManage={activeGroup.role !== "member"} />
+            </div>
           ) : null}
         </div>
       </div>

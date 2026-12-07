@@ -199,7 +199,7 @@ export default function ProfilPage() {
                 </span>
               </div>
               <p className="mt-3 text-sm text-slate-500">
-                Agenda, Menus, Courses et Ménage affichent des données de démonstration.
+                Menus, Courses et Ménage affichent des données de démonstration.
               </p>
             </article>
           </aside>

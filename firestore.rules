@@ -51,6 +51,15 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
           .hasOnly(['name', 'description', 'color', 'icon', 'updatedAt']);
 
+      match /familyProfiles/{profileId} {
+        allow get, list: if isMember(groupId);
+      }
+
+      match /events/{eventId} {
+        allow get: if isMember(groupId);
+        allow list: if isMember(groupId) && request.query.limit <= 201;
+      }
+
       match /members/{uid} {
         allow get, list: if isMember(groupId);
         allow delete: if false;

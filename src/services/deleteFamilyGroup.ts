@@ -45,7 +45,7 @@ export async function deleteFamilyGroup(
 
     // Unknown or nested data is also a reason to refuse deletion. Client rules
     // currently prevent any concurrent creation of business or nested documents.
-    const businessCollections = new Set(["events", "meals", "shoppingItems", "chores"]);
+    const businessCollections = new Set(["events", "familyProfiles", "meals", "shoppingItems", "chores"]);
     for (const collection of collections) {
       if (collection.id === "members") continue;
       if (!businessCollections.has(collection.id) || !(await transaction.get(collection.limit(1))).empty) {

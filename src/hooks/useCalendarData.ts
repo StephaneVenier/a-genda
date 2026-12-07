@@ -1,0 +1,35 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { collection, limit, orderBy, query, Timestamp, where } from "firebase/firestore";
+import { getFirebase } from "../lib/firebase";
+import { watchGroupCollection } from "../services/groupSnapshots";
+import type { CalendarEvent, FamilyProfile } from "../lib/calendarModel";
+
+export function useCalendarData(groupId: string, start?: number, end?: number) {
+  const [profiles, setProfiles] = useState<{ groupId: string; items: FamilyProfile[]; error: boolean }>();
+  const [events, setEvents] = useState<{ key: string; items: CalendarEvent[]; error: boolean }>();
+  const key = `${groupId}:${start}:${end}`;
+  useEffect(() => {
+    const firebase = getFirebase();
+    if (!firebase || !groupId) return;
+    return watchGroupCollection(collection(firebase.db, "groups", groupId, "familyProfiles"), (snapshot) => {
+      setProfiles({ groupId, items: snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as FamilyProfile), error: false });
+    }, () => setProfiles({ groupId, items: [], error: true }));
+  }, [groupId]);
+  useEffect(() => {
+    const firebase = getFirebase();
+    if (!firebase || !groupId || start === undefined || end === undefined) return;
+    const windowQuery = query(collection(firebase.db, "groups", groupId, "events"),
+      where("endAt", ">", Timestamp.fromMillis(start)), where("startAt", "<", Timestamp.fromMillis(end)),
+      orderBy("endAt"), orderBy("startAt"), limit(201));
+    return watchGroupCollection(windowQuery, (snapshot) => {
+      setEvents({ key, items: snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as CalendarEvent)
+        .sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis()), error: false });
+    }, () => setEvents({ key, items: [], error: true }));
+  }, [groupId, start, end, key]);
+  return {
+    profiles: profiles?.groupId === groupId ? profiles : undefined,
+    events: events?.key === key ? events : undefined,
+  };
+}
