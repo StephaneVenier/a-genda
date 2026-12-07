@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { RecipeSnapshot } from "./recipes.ts";
 import { civilDate, monday, plusDays, today } from "./calendarViews.ts";
 
 export const mealSlots = { lunch: "Midi", dinner: "Soir" } as const;
@@ -11,6 +12,7 @@ export const mealWeekLimit = 15; // Fourteen valid slots plus an overflow sentin
 export type MealInput = { date: string; slot: MealSlot; title: string; servings: number | null; notes: string };
 export type Meal = MealInput & {
   id: string; revision: string; createdBy: string; updatedBy: string; createdAt: Timestamp; updatedAt: Timestamp;
+  recipe?: RecipeSnapshot | null;
 };
 export const isMealSlot = (value: unknown): value is MealSlot => value === "lunch" || value === "dinner";
 export function isMealDate(value: unknown): value is string {

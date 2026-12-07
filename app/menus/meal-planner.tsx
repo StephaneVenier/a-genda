@@ -7,6 +7,12 @@ import { PageHeader } from "../_components/page-header";
 import { useMealWeek } from "../../src/hooks/useMealWeek";
 import { currentMealDate, firstMealDate, isMealDate, lastMealDate, mealId, mealLimits, mealSlots, mealWeek, shiftMealWeek } from "../../src/lib/mealPlanner";
 import type { Meal, MealSlot } from "../../src/lib/mealPlanner";
+import { doc, getDocFromServer } from "firebase/firestore";
+import { getFirebase } from "../../src/lib/firebase";
+import { useRecipes } from "../../src/hooks/useRecipes";
+import { recipeTypes } from "../../src/lib/recipes";
+import type { Recipe } from "../../src/lib/recipes";
+import { RecipeDetail, RecipeLibrary } from "./recipe-library";
 
 const button = "min-h-11 rounded-xl bg-violet-100 px-2.5 text-sm font-semibold text-violet-900 disabled:opacity-50";
 const primary = "min-h-11 rounded-xl bg-violet-700 px-3 text-sm font-semibold text-white disabled:opacity-50";
@@ -29,6 +35,12 @@ export function MealPlanner({ groupId, groupName, user }: {
   const [failure, setFailure] = useState("");
   const [conflict, setConflict] = useState(false);
   const [notice, setNotice] = useState("");
+  const [library, setLibrary] = useState(false);
+  const [recipeAttempt, setRecipeAttempt] = useState(0);
+  const [recipeId, setRecipeId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [historicalDetail, setHistoricalDetail] = useState<{ key: number; recipe?: Recipe }>();
+  const catalogue = useRecipes(groupId, recipeAttempt);
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
   const formRevision = useRef(0);
@@ -50,11 +62,21 @@ export function MealPlanner({ groupId, groupName, user }: {
     setNotice("");
   }
   function open(day: string, slot: MealSlot) {
-    setSelected({ date: day, slot, meal: meals.get(mealId(day, slot)), revision: ++formRevision.current });
+    const meal = meals.get(mealId(day, slot));
+    setSelected({ date: day, slot, meal, revision: ++formRevision.current });
+    setRecipeId(meal?.recipe?.id ?? null);
+    setTitle(meal?.title ?? "");
+    setHistoricalDetail(undefined);
     setFailure("");
     setConflict(false);
     setConfirm(false);
     dialog.current?.showModal();
+  }
+  async function showHistorical(revision: number, id: string) {
+    const firebase = getFirebase();
+    const snapshot = firebase ? await getDocFromServer(doc(firebase.db, "groups", groupId, "recipes", id)).catch(() => null) : null;
+    if (formRevision.current === revision) setHistoricalDetail({ key: revision,
+      recipe: snapshot?.exists() ? { ...snapshot.data(), id: snapshot.id } as Recipe : undefined });
   }
   async function save(action: "create" | "update" | "delete", form?: FormData) {
     if (!selected || pending.current || unavailable) return;
@@ -68,7 +90,7 @@ export function MealPlanner({ groupId, groupName, user }: {
         method: "POST",
         headers: { Authorization: `Bearer ${await user.getIdToken()}`, "Content-Type": "application/json" },
         body: JSON.stringify({ action, id: mealId(date, slot), date, slot, ...(meal ? { revision: meal.revision } : {}),
-          ...(form ? { title: form.get("title"), notes: form.get("notes"), servings: rawServings ? Number(rawServings) : null } : {}) }),
+          ...(form ? { title, recipeId, notes: form.get("notes"), servings: rawServings ? Number(rawServings) : null } : {}) }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null);
@@ -76,6 +98,8 @@ export function MealPlanner({ groupId, groupName, user }: {
         if (response.status === 409) setConflict(true);
         throw new Error(code === "slot-occupied" ? "Ce créneau vient d’être rempli. Fermez la fenêtre puis rouvrez le repas."
           : code === "meal-changed" ? "Ce repas a changé sur un autre appareil. Fermez la fenêtre puis rouvrez le créneau."
+          : code === "invalid-recipe" ? "Cette fiche n’est plus disponible pour un nouveau repas."
+          : code === "recipe-name-changed" ? "Le nom de la fiche a changé. Sélectionnez-la à nouveau."
           : code === "invalid-fields" ? "Vérifiez l’intitulé, les notes et le nombre de personnes."
           : code === "forbidden" ? "Vous n’avez plus accès à cette action."
           : code === "unauthenticated" ? "Reconnectez-vous pour continuer." : "Enregistrement impossible. Réessayez.");
@@ -92,8 +116,10 @@ export function MealPlanner({ groupId, groupName, user }: {
   }
 
   return <main className="mx-auto max-w-7xl min-w-0 space-y-3 p-3 sm:p-6">
-    <PageHeader title="Menus de la semaine" subtitle={groupName} />
-    {week && date ? <>
+    <PageHeader title={library ? "Bibliothèque de plats et recettes" : "Menus de la semaine"} subtitle={groupName}
+      action={<button type="button" className={button} onClick={() => setLibrary(!library)}>{library ? "Retour au planning" : "Bibliothèque"}</button>} />
+    {library ? <RecipeLibrary groupId={groupId} user={user} catalogue={catalogue} retry={() => setRecipeAttempt((value) => value + 1)} />
+    : week && date ? <>
       <section aria-label="Navigation des semaines" className="glass-card space-y-2 p-3">
         <h2 className="text-sm font-semibold sm:text-base" aria-live="polite">
           {label(period, week.start)} au {label(period, week.days[6])}
@@ -137,7 +163,39 @@ export function MealPlanner({ groupId, groupName, user }: {
       <h2 id="meal-title" className="text-lg font-semibold">{selected?.meal ? "Modifier le repas" : "Ajouter un repas"}</h2>
       {selected ? <form key={selected.revision} className="mt-2 space-y-2 text-sm" onSubmit={submit}>
         <p className="text-slate-600">{label(weekday, selected.date)} · {mealSlots[selected.slot]}</p>
-        <label className="block">Intitulé<input name="title" className={input} required maxLength={mealLimits.title} defaultValue={selected.meal?.title} /></label>
+        <label className="block min-w-0">Plat ou recette<select className={input} value={recipeId ?? ""} onChange={(event) => {
+          const id = event.target.value;
+          const item = catalogue?.items.find((recipe) => recipe.id === id && !recipe.archived);
+          const historical = selected.meal?.recipe;
+          setRecipeId(id || null);
+          if (historical && id === historical.id) setTitle(historical.name);
+          else if (item) setTitle(item.name);
+        }}>
+          <option value="">Saisie libre</option>
+          {selected.meal?.recipe ? <option value={selected.meal.recipe.id}>{selected.meal.recipe.name} (fiche liée)</option> : null}
+          {catalogue?.items.filter((item) => !item.archived && item.id !== selected.meal?.recipe?.id)
+            .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          {recipeId && recipeId !== selected.meal?.recipe?.id && !catalogue?.items.some((item) => !item.archived && item.id === recipeId)
+            ? <option value={recipeId}>Fiche devenue indisponible</option> : null}
+        </select></label>
+        {catalogue?.incomplete ? <p className="text-xs text-amber-900">Catalogue partiel : seules les premières fiches sont proposées.</p>
+          : !catalogue || catalogue.error ? <p className="text-xs text-slate-600">{!catalogue ? "Chargement de la bibliothèque…" : "Bibliothèque indisponible. La saisie libre reste possible."}</p> : null}
+        {selected.meal?.recipe ? <details className="rounded-xl bg-violet-50 p-2" onToggle={(event) => {
+          if (event.currentTarget.open && historicalDetail?.key !== selected.revision && selected.meal?.recipe) {
+            void showHistorical(selected.revision, selected.meal.recipe.id);
+          }
+        }}>
+          <summary className="cursor-pointer">Consulter la fiche liée</summary>
+          <div className="mt-2 space-y-1">
+            <p className="wrap-anywhere">{selected.meal.recipe.name} · {recipeTypes[selected.meal.recipe.kind]} (au moment de la liaison)</p>
+            {historicalDetail?.key !== selected.revision ? <p role="status">Chargement…</p>
+              : historicalDetail.recipe ? <><p className="font-semibold wrap-anywhere">Fiche actuelle : {historicalDetail.recipe.name}</p>
+                <RecipeDetail recipe={historicalDetail.recipe} /></> : <p>La fiche actuelle est indisponible.</p>}
+          </div>
+        </details> : null}
+        <label className="block">Intitulé<input name="title" className={input} required maxLength={mealLimits.title} value={title}
+          onChange={(event) => { setTitle(event.target.value); setRecipeId(null); }} /></label>
+        {recipeId ? <p className="text-xs text-slate-600">Modifier l’intitulé retire le lien avec la fiche.</p> : null}
         <label className="block">Nombre de personnes (facultatif)<input name="servings" type="number" min={1} max={mealLimits.servings} step={1} className={input} defaultValue={selected.meal?.servings ?? ""} /></label>
         <label className="block">Notes (facultatif)<textarea name="notes" rows={2} maxLength={mealLimits.notes} className={input} defaultValue={selected.meal?.notes} /></label>
         {failure ? <p role="alert" className="rounded-xl bg-rose-50 p-2 text-rose-900">{failure}</p> : null}
