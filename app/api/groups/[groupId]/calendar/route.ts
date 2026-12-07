@@ -16,6 +16,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
     }
     const { groupId } = await params;
     const id = await writeCalendar(db, actor, groupId, body.resource, body.action, body.id, body.data);
+    if (body.resource === "events" && body.action === "delete" && body.data.scope) {
+      console.info("calendar.series.delete", { groupId, id, scope: body.data.scope, actor: actor.uid });
+    }
     return Response.json({ id });
   } catch (error) {
     if (error instanceof GroupDeletionError) return Response.json({ code: error.code }, { status: error.status });

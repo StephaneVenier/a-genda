@@ -5,10 +5,12 @@ import { collection, limit, orderBy, query, Timestamp, where } from "firebase/fi
 import { getFirebase } from "../lib/firebase";
 import { watchGroupCollection } from "../services/groupSnapshots";
 import type { CalendarEvent, FamilyProfile } from "../lib/calendarModel";
+import { expandEvents, resultLimit } from "../lib/recurrence";
+import type { Series } from "../lib/recurrence";
 
 export function useCalendarData(groupId: string, start?: number, end?: number) {
   const [profiles, setProfiles] = useState<{ groupId: string; items: FamilyProfile[]; error: boolean }>();
-  const [events, setEvents] = useState<{ key: string; items: CalendarEvent[]; error: boolean }>();
+  const [events, setEvents] = useState<{ key: string; items: CalendarEvent[]; error: boolean; incomplete?: boolean }>();
   const key = `${groupId}:${start}:${end}`;
   useEffect(() => {
     const firebase = getFirebase();
@@ -22,10 +24,11 @@ export function useCalendarData(groupId: string, start?: number, end?: number) {
     if (!firebase || !groupId || start === undefined || end === undefined) return;
     const windowQuery = query(collection(firebase.db, "groups", groupId, "events"),
       where("endAt", ">", Timestamp.fromMillis(start)), where("startAt", "<", Timestamp.fromMillis(end)),
-      orderBy("endAt"), orderBy("startAt"), limit(201));
+      orderBy("endAt"), orderBy("startAt"), limit(resultLimit + 1));
     return watchGroupCollection(windowQuery, (snapshot) => {
-      setEvents({ key, items: snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as CalendarEvent)
-        .sort((a, b) => a.startAt.toMillis() - b.startAt.toMillis()), error: false });
+      const docs = snapshot.docs.map((item) => ({ ...item.data(), id: item.id }) as CalendarEvent &
+        { series?: Series<Omit<CalendarEvent, "id">> });
+      setEvents({ key, ...expandEvents(docs, start, end, Timestamp.fromMillis), error: false });
     }, () => setEvents({ key, items: [], error: true }));
   }, [groupId, start, end, key]);
   return {

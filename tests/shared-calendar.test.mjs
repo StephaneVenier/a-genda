@@ -9,6 +9,7 @@ import { parisInstant } from "../src/lib/calendarModel.ts";
 import { eventInput, writeCalendar } from "../src/services/sharedCalendar.ts";
 import { deleteFamilyGroup } from "../src/services/deleteFamilyGroup.ts";
 import { administerMember } from "../src/services/groupAdministration.ts";
+import { expandEvents } from "../src/lib/recurrence.ts";
 
 const event = {
   title: "Sortie", location: "", description: "", category: "family",
@@ -23,6 +24,81 @@ test("Paris dates handle midnight, exclusive civil dates and both DST transition
   assert.throws(() => parisInstant("2026-03-29T02:30"));
   assert.throws(() => parisInstant("2026-02-30T12:00"));
   assert.throws(() => eventInput({ ...event, end: event.start }), { code: "invalid-date" });
+});
+
+test("recurring series are collaborative, atomic and visible through the frontend overlap query", async () => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? "", /^(localhost|127\.0\.0\.1):\d+$/);
+  const projectId = "demo-agenda-groups";
+  const setup = await initializeTestEnvironment({ projectId, firestore: {
+    rules: await readFile(new URL("../firestore.rules", import.meta.url), "utf8"),
+  } });
+  const app = initializeApp({ projectId }, "recurrence-test");
+  const db = getFirestore(app);
+  const group = "Calendar000000000033";
+  const root = db.doc(`groups/${group}`);
+  const owner = { uid: "repeat-owner", email_verified: true };
+  const member = { uid: "repeat-member", email_verified: true };
+  const outsider = { uid: "repeat-outsider", email_verified: true };
+  const base = { ...event, start: "2026-03-16T18:00", end: "2026-03-16T19:00" };
+  const rule = { version: 1, frequency: "weekly", interval: 1, days: [0, 3], end: { type: "count", count: 8 } };
+  const command = (actor, action, id, data) => writeCalendar(db, actor, group, "events", action, id, data);
+  const client = (actor) => setup.authenticatedContext(actor.uid, { email_verified: actor.email_verified }).firestore();
+  const memberDb = client(member);
+  function window(db, first, last) {
+    const start = parisInstant(first + "T00:00"), end = parisInstant(last + "T00:00");
+    const request = query(collection(db, "groups", group, "events"), where("endAt", ">", Timestamp.fromMillis(start)),
+      where("startAt", "<", Timestamp.fromMillis(end)), orderBy("endAt"), orderBy("startAt"), limit(201));
+    return getDocsFromServer(request).then((snapshot) =>
+      expandEvents(snapshot.docs.map((doc) => ({ ...doc.data(), id: doc.id })), start, end, Timestamp.fromMillis).items);
+  }
+  const march = () => window(memberDb, "2026-03-01", "2026-04-02");
+  try {
+    await root.set({ name: "Récurrences", ownerId: owner.uid });
+    for (const actor of [owner, member]) {
+      await root.collection("members").doc(actor.uid).set({ uid: actor.uid, role: actor === owner ? "owner" : "member" });
+      await db.doc(`users/${actor.uid}/memberships/${group}`).set({ groupId: group });
+    }
+    await assert.rejects(command(outsider, "create", null, { ...base, rule }), { code: "forbidden" });
+    await assert.rejects(command({ ...member, email_verified: false }, "create", null, { ...base, rule }), { code: "forbidden" });
+    await assert.rejects(command(owner, "create", null, { ...base, rule: { ...rule, interval: 0 } }), { code: "invalid-recurrence" });
+    const id = await command(owner, "create", null, { ...base, rule });
+    assert.equal((await march()).length, 5);
+    await assertFails(window(client(outsider), "2026-03-01", "2026-04-02"));
+    await assertFails(window(client({ ...member, email_verified: false }), "2026-03-01", "2026-04-02"));
+    await assertFails(setDoc(doc(memberDb, "groups", group, "events", id), { title: "direct" }, { merge: true }));
+    await assert.rejects(command(member, "update", id, { ...base, scope: "one", occurrence: "2026-03-17", revision: 1 }), { code: "stale-series" });
+    const moved = { ...base, title: "Déplacé", start: "2026-02-05T18:00", end: "2026-02-05T19:00",
+      scope: "one", occurrence: "2026-03-26", revision: 1 };
+    const concurrent = await Promise.allSettled([command(member, "update", id, moved), command(owner, "update", id, moved)]);
+    assert.equal(concurrent.filter(({ status }) => status === "fulfilled").length, 1);
+    assert.equal(concurrent.find(({ status }) => status === "rejected")?.reason.code, "stale-series");
+    const february = () => window(memberDb, "2026-02-01", "2026-03-01");
+    assert.equal((await february())[0].id, id + ":2026-03-26");
+    assert.equal((await march()).length, 4);
+    await assert.rejects(command(owner, "update", id, { ...base, rule: { ...rule, interval: 2 },
+      scope: "all", occurrence: "2026-03-16", revision: 2 }), { code: "series-has-exceptions" });
+    await command(owner, "update", id, { ...base, rule, title: "Série modifiée", scope: "all", occurrence: "2026-03-16", revision: 2 });
+    assert.equal((await february())[0].title, "Déplacé");
+    const next = await command(member, "update", id, { ...base, start: "2026-03-23T18:00", end: "2026-03-23T19:00",
+      rule: { ...rule, end: { type: "count", count: 6 } }, title: "Suite", scope: "following", occurrence: "2026-03-23", revision: 3 });
+    assert.notEqual(next, id);
+    assert.equal((await february())[0].recurrence.masterId, next);
+    assert.equal((await february())[0].id, id + ":2026-03-26");
+    assert.deepEqual((await march()).map(({ title }) => title), ["Série modifiée", "Série modifiée", "Suite", "Suite"]);
+    await command(owner, "delete", next, { scope: "one", occurrence: "2026-03-23", revision: 4 });
+    assert.equal((await march()).length, 3);
+    await command(owner, "delete", next, { scope: "following", occurrence: "2026-03-30", revision: 5 });
+    assert.equal((await march()).length, 2);
+    assert.equal((await window(memberDb, "2026-04-01", "2026-04-20")).length, 0);
+    await command(owner, "delete", next, { scope: "all", occurrence: "2026-03-26", revision: 6 });
+    assert.equal((await february()).length, 0);
+    await assert.rejects(deleteFamilyGroup(db, owner, group, "Récurrences"), { code: "group-has-data" });
+    await administerMember(db, member, group, "leave", member.uid);
+    await assertFails(march());
+    await assert.rejects(command(member, "delete", id, { scope: "all", occurrence: "2026-03-16", revision: 4 }), { code: "forbidden" });
+    await command(owner, "delete", id, { scope: "all", occurrence: "2026-03-16", revision: 4 });
+    assert.equal((await window(client(owner), "2026-03-01", "2026-04-02")).length, 0);
+  } finally { await setup.cleanup(); await db.terminate(); await deleteApp(app); }
 });
 
 test("shared calendar authorization, CRUD, historical references and overlap", async () => {

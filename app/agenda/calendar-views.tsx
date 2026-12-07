@@ -54,7 +54,7 @@ export function EventList({ days, events, open, attribution, showEmpty = false }
           {entries.map(({ item }) => <li key={item.id}>
             <button type="button" onClick={() => open(item)} className={`w-full rounded-xl px-3 py-2 text-left ${categories[item.category][2]}`}>
               <span className="block text-xs font-medium">{timeForDay(item, day)}</span>
-              <strong className="block break-words text-sm">{item.title}</strong>
+              <strong className="block break-words text-sm">{item.recurrence ? "↻ " : ""}{item.title}</strong>
               <span className="block break-words text-xs">{attribution(item)}{item.location ? " · " + item.location : ""}</span>
             </button>
           </li>)}
@@ -87,7 +87,7 @@ export function MonthView({ days, events, selected, now, open, select }: Props) 
           <div className="hidden space-y-0.5 lg:block">
             {entries.slice(0, 2).map(({ item, from }) => <button key={item.id} type="button" title={item.title}
               onClick={() => open(item)} className={`block w-full truncate rounded px-1 py-1 text-left text-xs ${categories[item.category][2]}`}>
-              {item.allDay ? "" : time.format(from) + " "}{item.title}
+              {item.recurrence ? "↻ " : ""}{item.allDay ? "" : time.format(from) + " "}{item.title}
             </button>)}
             {entries.length > 2 ? <button type="button" className="text-xs font-semibold text-violet-800" onClick={() => select(day)}>+{entries.length - 2} de plus</button> : null}
           </div>
@@ -126,7 +126,7 @@ export function TimeGrid({ days, events, selected, now, open, select, create }: 
               </button>
               <div className="h-20 space-y-0.5 overflow-auto" aria-label="Journées entières et événements sur plusieurs jours">
                 {banners.map(({ item }) => <button key={item.id} type="button" onClick={() => open(item)} title={item.title}
-                  className={`block w-full truncate rounded px-1 text-left text-xs ${categories[item.category][2]}`}>{item.title}</button>)}
+                  className={`block w-full truncate rounded px-1 text-left text-xs ${categories[item.category][2]}`}>{item.recurrence ? "↻ " : ""}{item.title}</button>)}
               </div>
             </div>
             <div className="relative" style={{ height: hours * hourHeight }}>
@@ -153,7 +153,7 @@ export function TimeGrid({ days, events, selected, now, open, select, create }: 
                   style={{ top: (from - start) / hour * hourHeight, height: (to - from) / hour * hourHeight, minHeight: 0,
                     left: `${lane / lanes * 100}%`, width: `${100 / lanes}%` }}
                   className={`pointer-events-auto absolute overflow-hidden rounded border border-white px-1 text-left text-xs font-semibold ${categories[item.category][2]}`}>
-                  <span className="block truncate">{item.title}</span><span className="block truncate font-normal">{timeForDay(item, day)}</span>
+                  <span className="block truncate">{item.recurrence ? "↻ " : ""}{item.title}</span><span className="block truncate font-normal">{timeForDay(item, day)}</span>
                 </button>)}
               </div>
               {now !== undefined && now >= start && now < end ? <div role="img" aria-label={`Heure actuelle : ${time.format(now)}`}

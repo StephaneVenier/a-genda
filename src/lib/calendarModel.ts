@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { OccurrenceInfo } from "./recurrence.ts";
 
 export const zone = "Europe/Paris";
 export const categories = {
@@ -27,6 +28,7 @@ export type CalendarEvent = {
   timeZone: string; category: Category; color: string;
   attribution: "group" | "people"; people: PersonRef[];
   createdBy: string; updatedBy: string; createdAt: Timestamp; updatedAt: Timestamp;
+  recurrence?: OccurrenceInfo;
 };
 
 const local = new Intl.DateTimeFormat("sv-SE", {
