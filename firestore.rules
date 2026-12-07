@@ -64,6 +64,11 @@ service cloud.firestore {
         allow get, list: if isMember(groupId);
       }
 
+      match /meals/{mealId} {
+        allow get: if isMember(groupId);
+        allow list: if isMember(groupId) && request.query.limit <= 15;
+      }
+
       match /members/{uid} {
         allow get, list: if isMember(groupId);
         allow delete: if false;

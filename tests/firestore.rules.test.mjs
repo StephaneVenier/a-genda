@@ -114,7 +114,7 @@ test("owner and admin can edit settings; members, role changes and future collec
   await assertSucceeds(getDoc(doc(member, "groups", groupId)));
   await assertFails(updateDoc(doc(member, "groups", groupId), { name: "Nouveau", updatedAt: serverTimestamp() }));
   await assertFails(updateDoc(doc(member, "groups", groupId, "members", "member"), { role: "admin" }));
-  const event = doc(db("alice"), "groups", groupId, "meals", "future-meal");
+  const event = doc(db("alice"), "groups", groupId, "chores", "future-chore");
   await assertFails(getDoc(event));
   await assertFails(setDoc(event, { name: "Événement" }));
 });
