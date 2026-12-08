@@ -23,7 +23,8 @@ export type ShoppingDetails = {
   category: keyof typeof shoppingCategories; notes: string;
 };
 export type ShoppingItem = ShoppingDetails & {
-  id: string; purchased: boolean; source: "manual"; revision: string; detailsRevision: string;
+  id: string; purchased: boolean; source: "manual" | "menu"; revision: string; detailsRevision: string;
+  provenance?: { week: string; mealId: string; recipeId: string; recipeRevision: string; mealTitle: string; quantity: number | null };
   createdBy: string; updatedBy: string; createdAt: Timestamp; updatedAt: Timestamp;
   purchasedBy: string | null; purchasedAt: Timestamp | null;
 };

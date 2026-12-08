@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import type { User } from "firebase/auth";
 import { PageHeader } from "../_components/page-header";
+import { MenuImport } from "./menu-import";
 import { useShopping } from "../../src/hooks/useShopping";
 import { formatQuantity, shoppingCategories, shoppingLimits, shoppingUnits, summarizeShopping } from "../../src/lib/shopping";
 import type { BulkScope, ShoppingFilter, ShoppingItem } from "../../src/lib/shopping";
@@ -38,6 +39,7 @@ export function ShoppingList({ groupId, groupName, user }: {
   const [pendingIds, setPendingIds] = useState<Set<string>>(new Set());
   const statusPending = useRef(new Set<string>());
   const [notice, setNotice] = useState("");
+  const [showImport, setShowImport] = useState(false);
   const [error, setError] = useState("");
   const [modal, setModal] = useState<Modal>();
   const [preview, setPreview] = useState<Result>();
@@ -117,7 +119,8 @@ export function ShoppingList({ groupId, groupName, user }: {
   }
 
   return <main className="mx-auto max-w-6xl min-w-0 space-y-3 p-3 sm:p-6">
-    <PageHeader title="Liste de courses" subtitle={groupName} />
+    <PageHeader title="Liste de courses" subtitle={groupName} action={<button type="button" className={button}
+      disabled={!available || state?.incomplete} onClick={() => setShowImport(true)}>Générer depuis les menus</button>} />
     <section className="glass-card space-y-2 p-3" aria-label="Ajout et progression">
       <form className="flex flex-wrap items-end gap-1.5" onSubmit={(event) => void addQuick(event)}>
         <label className="min-w-0 flex-1 text-xs font-semibold">Ajout rapide
@@ -161,6 +164,7 @@ export function ShoppingList({ groupId, groupName, user }: {
               <span className="min-w-0 text-sm wrap-anywhere">
                 <span className={item.purchased ? "line-through" : ""}>{item.name}</span>
                 <span className="ml-1 font-semibold text-violet-950">{formatQuantity(item.quantity, item.unit)}</span>
+                {item.source === "menu" ? <span className="ml-1 rounded bg-violet-100 px-1 text-xs text-violet-900">Menus</span> : null}
                 {item.notes ? <span className="block whitespace-pre-wrap text-xs text-slate-600">{item.notes}</span> : null}
               </span>
             </label>
@@ -217,5 +221,8 @@ export function ShoppingList({ groupId, groupName, user }: {
               void action({ action: "preview", scope: modal.scope })}>{preview || modalError ? "Actualiser le décompte" : "Vérifier le décompte"}</button>}
       </div>
     </dialog> : null}
+    {showImport ? <MenuImport groupId={groupId} user={user} close={() => setShowImport(false)} onAdded={(added) => {
+      setNotice(`${added} article(s) ajouté(s) depuis les menus.`); setShowImport(false);
+    }} /> : null}
   </main>;
 }

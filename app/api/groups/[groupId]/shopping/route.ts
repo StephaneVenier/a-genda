@@ -1,5 +1,6 @@
 import { getFirebaseAdmin } from "../../../../../src/lib/firebaseAdmin";
 import { writeShopping } from "../../../../../src/services/sharedShopping";
+import { importMenuShopping } from "../../../../../src/services/menuShopping";
 import { GroupDeletionError } from "../../../../../src/services/deleteFamilyGroup";
 
 export const runtime = "nodejs";
@@ -11,7 +12,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
     const { auth, db } = getFirebaseAdmin();
     const actor = await auth.verifyIdToken(token, true);
     const { groupId } = await params;
-    return Response.json(await writeShopping(db, actor, groupId, await request.json().catch(() => null)));
+    const body: unknown = await request.json().catch(() => null);
+    if (body && typeof body === "object" && "action" in body && (body.action === "menu-preview" || body.action === "menu-confirm")) {
+      return Response.json(await importMenuShopping(db, actor, groupId, body));
+    }
+    return Response.json(await writeShopping(db, actor, groupId, body));
   } catch (error) {
     if (error instanceof GroupDeletionError) return Response.json({ code: error.code }, { status: error.status });
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
