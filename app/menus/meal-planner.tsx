@@ -10,9 +10,11 @@ import type { Meal, MealSlot } from "../../src/lib/mealPlanner";
 import { doc, getDocFromServer } from "firebase/firestore";
 import { getFirebase } from "../../src/lib/firebase";
 import { useRecipes } from "../../src/hooks/useRecipes";
-import { recipeTypes } from "../../src/lib/recipes";
+import { recipeTypes, searchName } from "../../src/lib/recipes";
 import type { Recipe } from "../../src/lib/recipes";
 import { RecipeDetail, RecipeLibrary } from "./recipe-library";
+import { CopyMealDialog } from "./copy-meal-dialog";
+import type { CopySource } from "./copy-meal-dialog";
 
 const button = "min-h-11 rounded-xl bg-violet-100 px-2.5 text-sm font-semibold text-violet-900 disabled:opacity-50";
 const primary = "min-h-11 rounded-xl bg-violet-700 px-3 text-sm font-semibold text-white disabled:opacity-50";
@@ -39,6 +41,8 @@ export function MealPlanner({ groupId, groupName, user }: {
   const [recipeAttempt, setRecipeAttempt] = useState(0);
   const [recipeId, setRecipeId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
+  const [recipeSearch, setRecipeSearch] = useState("");
+  const [copySource, setCopySource] = useState<CopySource>();
   const [historicalDetail, setHistoricalDetail] = useState<{ key: number; recipe?: Recipe }>();
   const catalogue = useRecipes(groupId, recipeAttempt);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -65,6 +69,7 @@ export function MealPlanner({ groupId, groupName, user }: {
     const meal = meals.get(mealId(day, slot));
     setSelected({ date: day, slot, meal, revision: ++formRevision.current });
     setRecipeId(meal?.recipe?.id ?? null);
+    setRecipeSearch("");
     setTitle(meal?.title ?? "");
     setHistoricalDetail(undefined);
     setFailure("");
@@ -128,6 +133,9 @@ export function MealPlanner({ groupId, groupName, user }: {
           <button type="button" className={button} aria-label="Semaine précédente" disabled={!isMealDate(shiftMealWeek(date, -1))} onClick={() => navigate(shiftMealWeek(date, -1))}>‹</button>
           <button type="button" className={button} onClick={() => navigate(undefined)}>Cette semaine</button>
           <button type="button" className={button} aria-label="Semaine suivante" disabled={!isMealDate(shiftMealWeek(date, 1))} onClick={() => navigate(shiftMealWeek(date, 1))}>›</button>
+          <button type="button" className={button} disabled={unavailable} onClick={() => {
+            setNotice(""); setCopySource({ kind: "week", from: week.start });
+          }}>Dupliquer la semaine</button>
           <label className="min-w-0 text-xs font-medium">Choisir une date
             <input type="date" min={firstMealDate} max={lastMealDate} className={`${input} min-h-11 text-sm`} value={date}
               onChange={(event) => { if (isMealDate(event.target.value)) navigate(event.target.value); }} />
@@ -163,6 +171,12 @@ export function MealPlanner({ groupId, groupName, user }: {
       <h2 id="meal-title" className="text-lg font-semibold">{selected?.meal ? "Modifier le repas" : "Ajouter un repas"}</h2>
       {selected ? <form key={selected.revision} className="mt-2 space-y-2 text-sm" onSubmit={submit}>
         <p className="text-slate-600">{label(weekday, selected.date)} · {mealSlots[selected.slot]}</p>
+        {selected.meal && !confirm ? <button type="button" className={button} disabled={busy || unavailable} onClick={() => {
+          dialog.current?.close(); setNotice(""); setCopySource({ kind: "meal", from: { date: selected.date, slot: selected.slot } });
+        }}>Copier ce repas</button> : null}
+        {catalogue?.items.some((item) => !item.archived) ? <label className="block">Rechercher un plat<input
+          type="search" className={input} value={recipeSearch} onChange={(event) => setRecipeSearch(event.target.value)} />
+        </label> : null}
         <label className="block min-w-0">Plat ou recette<select className={input} value={recipeId ?? ""} onChange={(event) => {
           const id = event.target.value;
           const item = catalogue?.items.find((recipe) => recipe.id === id && !recipe.archived);
@@ -173,7 +187,8 @@ export function MealPlanner({ groupId, groupName, user }: {
         }}>
           <option value="">Saisie libre</option>
           {selected.meal?.recipe ? <option value={selected.meal.recipe.id}>{selected.meal.recipe.name} (fiche liée)</option> : null}
-          {catalogue?.items.filter((item) => !item.archived && item.id !== selected.meal?.recipe?.id)
+          {catalogue?.items.filter((item) => !item.archived && item.id !== selected.meal?.recipe?.id &&
+            (item.id === recipeId || searchName(item.name).includes(searchName(recipeSearch))))
             .map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           {recipeId && recipeId !== selected.meal?.recipe?.id && !catalogue?.items.some((item) => !item.archived && item.id === recipeId)
             ? <option value={recipeId}>Fiche devenue indisponible</option> : null}
@@ -211,5 +226,10 @@ export function MealPlanner({ groupId, groupName, user }: {
         </div>
       </form> : null}
     </dialog>
+    {copySource ? <CopyMealDialog source={copySource} groupId={groupId} user={user} close={() => setCopySource(undefined)}
+      complete={({ copied, skipped }) => {
+        setCopySource(undefined);
+        setNotice(`${copied} repas copié${copied === 1 ? "" : "s"}.${skipped ? ` ${skipped} créneau(x) occupé(s) conservé(s).` : ""}`);
+      }} /> : null}
   </main>;
 }

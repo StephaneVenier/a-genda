@@ -1,5 +1,6 @@
 import { getFirebaseAdmin } from "../../../../../src/lib/firebaseAdmin";
 import { writeMeal } from "../../../../../src/services/sharedMeals";
+import { copyMeals } from "../../../../../src/services/copyMeals";
 import { GroupDeletionError } from "../../../../../src/services/deleteFamilyGroup";
 
 export const runtime = "nodejs";
@@ -12,6 +13,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ gro
     const actor = await auth.verifyIdToken(token, true);
     const { groupId } = await params;
     const body: unknown = await request.json().catch(() => null);
+    if (body && typeof body === "object" && "action" in body && (body.action === "preview" || body.action === "copy")) {
+      return Response.json(await copyMeals(db, actor, groupId, body));
+    }
     const id = await writeMeal(db, actor, groupId, body);
     return Response.json({ id });
   } catch (error) {
