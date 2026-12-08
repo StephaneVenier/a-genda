@@ -9,7 +9,7 @@ import { MobileViewport } from "./mobile-viewport";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isDemoModule = ["/courses", "/menage"].includes(pathname);
+  const isDemoModule = pathname === "/menage";
   return (
     <AuthProvider>
       <MobileViewport />
