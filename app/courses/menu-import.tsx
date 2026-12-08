@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from "react";
 import type { User } from "firebase/auth";
 import { currentMealDate, firstMealDate, lastMealDate } from "../../src/lib/mealPlanner";
 import type { MenuPreview, MenuProposal } from "../../src/lib/menuShopping";
-import { shoppingCategories, shoppingLimits, shoppingUnits } from "../../src/lib/shopping";
+import { formatQuantity, shoppingCategories, shoppingLimits, shoppingUnits } from "../../src/lib/shopping";
 import type { ShoppingDetails } from "../../src/lib/shopping";
+import { consolidateShopping, normalizeIngredient } from "../../src/lib/shoppingConsolidation";
 
 const button = "min-h-11 rounded-xl bg-violet-100 px-3 text-sm font-semibold text-violet-900 disabled:opacity-50";
 const primary = "min-h-11 rounded-xl bg-violet-700 px-3 text-sm font-semibold text-white disabled:opacity-50";
@@ -19,6 +20,8 @@ const messages: Record<string, string> = {
   "menu-already-confirmed": "Cet aperçu a déjà été confirmé avec une autre sélection.",
   "shopping-limit": "La liste n’a pas assez de place. Aucun article n’a été ajouté.",
   "invalid-fields": "Vérifiez les confirmations, les quantités et les autres champs.",
+  "consolidation-quantity": "Un total est hors limites ou ne peut pas être enregistré sans arrondi. Corrigez les quantités ou désactivez le regroupement.",
+  "consolidation-size": "Ce regroupement contient trop de contributions. Réduisez la sélection.",
   forbidden: "Vous n’avez plus accès à ce groupe.",
   unauthenticated: "Reconnectez-vous pour continuer.",
 };
@@ -34,6 +37,7 @@ export function MenuImport({ groupId, user, close, onAdded }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retryOnly, setRetryOnly] = useState(false);
+  const [consolidate, setConsolidate] = useState(false);
   const pending = useRef(false);
   const retryCommand = useRef<object | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -49,9 +53,17 @@ export function MenuImport({ groupId, user, close, onAdded }: {
         if (item.needsReference && !reference[origin.id]) return [];
         const choice = choices[item.id] ?? initial(item);
         if (!choice.selected) return [];
-        return [{ id: item.id, quantity: choice.quantity ? Number(choice.quantity) : null,
+        return [{ id: item.id, name: item.name, meal: origin.title, recipe: origin.recipeName, mealId: origin.id, quantity: choice.quantity ? Number(choice.quantity) : null,
           unit: choice.unit, category: choice.category, useCurrent: Boolean(current[origin.id]), useReference: Boolean(reference[origin.id]) }];
       })) ?? [];
+  const groups = consolidateShopping(selection, consolidate);
+  const invalidTotal = groups.some((group) => group.invalid);
+  const blocked = !groups.length || invalidTotal || groups.length > (preview?.capacity ?? 0);
+  const existing = new Map<string, NonNullable<MenuPreview["existing"]>>();
+  for (const article of preview?.existing ?? []) {
+    const key = normalizeIngredient(article.name);
+    existing.set(key, [...(existing.get(key) ?? []), article]);
+  }
   function change(item: MenuProposal, values: Partial<Choice>) {
     setChoices((previous) => ({ ...previous, [item.id]: { ...(previous[item.id] ?? initial(item)), ...values } }));
   }
@@ -62,7 +74,9 @@ export function MenuImport({ groupId, user, close, onAdded }: {
     pending.current = true;
     try {
       const body = confirm ? retryCommand.current ?? {
-        action: "menu-confirm", date, requestId: preview?.requestId, fingerprint: preview?.fingerprint, selection,
+        action: "menu-confirm", date, requestId: preview?.requestId, fingerprint: preview?.fingerprint, consolidate,
+        selection: selection.map(({ id, quantity, unit, category, useCurrent, useReference }) =>
+          ({ id, quantity, unit, category, useCurrent, useReference })),
       } : { action: "menu-preview", date };
       if (confirm) retryCommand.current = body;
       const response = await fetch(`/api/groups/${encodeURIComponent(groupId)}/shopping`, {
@@ -91,7 +105,7 @@ export function MenuImport({ groupId, user, close, onAdded }: {
     <h2 id="menu-import-title" className="mb-2 text-lg font-semibold">Générer depuis les menus</h2>
     <form className="space-y-3 text-sm" onSubmit={(event) => {
       event.preventDefault();
-      if (preview && !retryOnly && (!selection.length || selection.length > preview.capacity)) return;
+      if (preview && !retryOnly && blocked) return;
       void send(Boolean(preview));
     }}>
       <fieldset disabled={busy || retryOnly} className="min-w-0 space-y-3">
@@ -101,9 +115,29 @@ export function MenuImport({ groupId, user, close, onAdded }: {
           <div className="rounded-xl bg-violet-50 p-2" role="status">
             <p>Semaine du {preview.week.split("-").reverse().join("/")} : {preview.meals} repas, {preview.usable} avec des ingrédients,
               {" "}{preview.ignored} libres ou sans ingrédient, {preview.review} à vérifier.</p>
-            <p>{selection.length} sélectionné(s) · {preview.capacity} place(s) disponible(s)</p>
+            <p>{selection.length} ingrédient(s) sélectionné(s) → {groups.length} article(s) · {preview.capacity} place(s) disponible(s)</p>
+            {groups.length > preview.capacity ? <p className="text-rose-900">Réduisez la sélection pour respecter la capacité de la liste.</p> : null}
             {!preview.usable ? <p>Aucune recette exploitable pour cette semaine.</p> : null}
           </div>
+          <label className="flex min-h-11 items-center gap-2 font-semibold">
+            <input type="checkbox" className="size-5 shrink-0" checked={consolidate}
+              onChange={(event) => setConsolidate(event.target.checked)} />
+            Regrouper les ingrédients compatibles
+          </label>
+          {invalidTotal ? <p className="text-rose-900">{messages["consolidation-quantity"]}</p> : null}
+          {consolidate && groups.some(({ members }) => members.length > 1) ? <section aria-label="Regroupements proposés" className="space-y-1">
+            {groups.filter(({ members }) => members.length > 1).map(({ members, name, category, quantity, unit, invalid }) =>
+              <details key={members[0].id} className="rounded-xl bg-violet-50 px-2">
+                <summary className="min-h-11 cursor-pointer py-2 font-semibold wrap-anywhere">
+                  {name} · {invalid ? "Total non enregistrable" : formatQuantity(quantity, unit)} · {members.length} contributions
+                  <span className="block text-xs font-normal">{shoppingCategories[category][0]}</span>
+                </summary>
+                <ul className="space-y-1 pb-2 pl-2 text-xs">
+                  {members.map((line) => <li key={line.id} className="wrap-anywhere">{formatQuantity(line.quantity, line.unit)} · {line.meal}
+                    {" "}({line.recipe}) · {line.mealId.replace("_lunch", " Midi").replace("_dinner", " Soir")}</li>)}
+                </ul>
+              </details>)}
+          </section> : null}
           {preview.origins.filter((origin) => origin.issue || origin.ingredients.length || origin.versionChanged || origin.archived).map((origin) => {
             const needsCurrent = origin.versionChanged || origin.archived;
             return <section key={origin.id} className="min-w-0 space-y-2 rounded-xl border border-violet-100 p-2">
@@ -130,7 +164,12 @@ export function MenuImport({ groupId, user, close, onAdded }: {
                         checked={Boolean(allowed && choice.selected)} onChange={(event) => change(item, { selected: event.target.checked })} />
                       {item.name}
                     </label>
-                    {item.duplicate ? <p className="text-xs text-amber-950">Un article du même nom est déjà dans la liste. Il ne sera pas modifié.</p> : null}
+                    {item.duplicate ? <details className="text-xs text-amber-950">
+                      <summary className="min-h-11 cursor-pointer py-2">Déjà dans la liste (non modifié)</summary>
+                      <ul className="space-y-1 px-2 pb-2">{(existing.get(normalizeIngredient(item.name)) ?? []).map((article, index) =>
+                        <li key={index} className="wrap-anywhere">{article.name} · {formatQuantity(article.quantity, article.unit) || "Quantité non précisée"}
+                          {" "}· {article.purchased ? "Acheté" : "À acheter"}</li>)}</ul>
+                    </details> : null}
                     {item.invalid ? <p className="text-xs text-rose-900">Quantité calculée hors limites : corrigez-la avant de sélectionner.</p> : null}
                     <div className="grid gap-1.5 sm:grid-cols-3">
                       <label className="min-w-0">Quantité<input type="number" step="any" min={shoppingLimits.minQuantity} max={shoppingLimits.maxQuantity}
@@ -157,7 +196,7 @@ export function MenuImport({ groupId, user, close, onAdded }: {
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" className={button} disabled={busy} onClick={close}>Fermer</button>
         {preview ? <button type="button" className={button} disabled={busy || retryOnly} onClick={() => void send(false)}>Refaire l’aperçu</button> : null}
-        <button type="submit" className={primary} disabled={busy || Boolean(preview && (!selection.length || selection.length > preview.capacity) && !retryOnly)}>
+        <button type="submit" className={primary} disabled={busy || Boolean(preview && blocked && !retryOnly)}>
           {busy ? "Chargement…" : retryOnly ? "Réessayer la confirmation" : preview ? "Confirmer l’ajout" : "Afficher l’aperçu"}
         </button>
       </div>

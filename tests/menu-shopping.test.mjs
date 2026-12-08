@@ -80,6 +80,7 @@ test("menu import validates sources in transaction, preserves purchases and reco
     const needsRef = plan.origins.find((origin) => origin.title === "Plat B").ingredients[0];
     assert.equal(first.ingredients[0].quantity, 600);
     assert(first.ingredients[0].duplicate);
+    assert.deepEqual(plan.existing, [{ name: "Pates", quantity: null, unit: null, purchased: true }]);
     assert.equal(first.ingredients[1].quantity, null);
     assert.equal(first.ingredients[2].unit, null);
     assert.equal(plan.origins.find((origin) => origin.title === "Plat C").issue, "missing");
@@ -117,10 +118,34 @@ test("menu import validates sources in transaction, preserves purchases and reco
     await assert.rejects(run(command(archived, [choice(archivedOrigin.ingredients[0])])), { code: "invalid-fields" });
     const archiveConfirm = command(archived, [choice(archivedOrigin.ingredients[0], { useCurrent: true })]);
     assert.deepEqual(await run(archiveConfirm), { added: 1 });
+    const changedMealPreview = await preview();
+    const mealRef = root.collection("meals").doc(date + "_lunch");
+    const mealRevision = (await mealRef.get()).get("revision");
+    await writeMeal(db, owner, group, { action: "update", id: mealRef.id, date, slot: "lunch", title: "Pâtes",
+      revision: mealRevision, notes: "Nouvelle note", servings: 6 });
+    await assert.rejects(run(command(changedMealPreview, [choice(archivedOrigin.ingredients[0], { useCurrent: true })])), { code: "menu-changed" });
     const batch = db.batch();
-    const remaining = 200 - (await items.get()).size;
+    const remaining = 199 - (await items.get()).size;
     for (let i = 0; i < remaining; i++) batch.create(items.doc(), { name: "Capacité" });
     await batch.commit();
+    const mergePlan = await preview();
+    const merge = { ...command(mergePlan, [
+      choice(archivedOrigin.ingredients[0], { useCurrent: true, quantity: 500, unit: "g", category: "savory" }),
+      choice(needsRef, { useReference: true, quantity: 0.5, unit: "kg", category: "savory" }),
+    ]), consolidate: true };
+    assert.equal(mergePlan.capacity, 1);
+    await assert.rejects(run({ ...merge, selection: [merge.selection[0], { ...merge.selection[1], category: "other" }] }), { code: "shopping-limit" });
+    assert.deepEqual(await Promise.all([run(merge), run(merge)]), [{ added: 1 }, { added: 1 }]);
+    const merged = (await items.where("source", "==", "menu").get()).docs.map((item) => item.data())
+      .find((item) => item.provenance.contributions);
+    assert.equal(merged.quantity, 1);
+    assert.equal(merged.unit, "kg");
+    assert.equal(merged.category, "savory");
+    assert.equal(merged.provenance.week, date);
+    assert.deepEqual(merged.provenance.contributions.map(({ mealId, quantity, unit }) => [mealId, quantity, unit]),
+      [[date + "_lunch", 500, "g"], ["2026-12-08_dinner", 0.5, "kg"]]);
+    assert(merged.provenance.contributions.every((item) => item.recipeId && item.recipeRevision && item.ingredientIndex === 0));
+    assert.equal((await items.doc(manual.id).get()).get("purchased"), true);
     const full = await preview();
     assert.equal(full.capacity, 0);
     await assert.rejects(run(command(full, [choice(needsRef, { useReference: true })])), { code: "shopping-limit" });

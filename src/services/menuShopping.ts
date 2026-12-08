@@ -4,8 +4,10 @@ import type { DocumentSnapshot, Firestore } from "firebase-admin/firestore";
 import { isMealDate, mealId, mealWeek } from "../lib/mealPlanner.ts";
 import { ingredientToShoppingUnit, proposedQuantity } from "../lib/menuShopping.ts";
 import type { MenuOrigin, MenuPreview } from "../lib/menuShopping.ts";
-import { isRecipeId, searchName } from "../lib/recipes.ts";
+import { isRecipeId, recipeLimits } from "../lib/recipes.ts";
 import { shoppingLimits } from "../lib/shopping.ts";
+import type { ShoppingProvenance } from "../lib/shopping.ts";
+import { consolidateShopping, normalizeIngredient } from "../lib/shoppingConsolidation.ts";
 import { GroupDeletionError as ImportError } from "./deleteFamilyGroup.ts";
 import { shoppingDetails } from "./sharedShopping.ts";
 import { recipeInput } from "./sharedRecipes.ts";
@@ -21,13 +23,14 @@ const version = (doc: DocumentSnapshot) => [doc.id, doc.exists, doc.updateTime?.
 export async function importMenuShopping(db: Firestore, actor: { uid: string; email_verified?: boolean }, groupId: string, value: unknown) {
   if (actor.email_verified !== true) throw new ImportError(403, "forbidden");
   if (!isRecipeId(groupId)) throw invalid();
-  const { action, date, requestId, fingerprint, selection } = fields(value, ["action", "date", "requestId", "fingerprint", "selection"]);
+  const { action, date, requestId, fingerprint, selection, consolidate } = fields(value, ["action", "date", "requestId", "fingerprint", "selection", "consolidate"]);
   if ((action !== "menu-preview" && action !== "menu-confirm") || !isMealDate(date)) throw invalid();
   const confirm = action === "menu-confirm";
   if (confirm ? typeof requestId !== "string" || !/^[a-f0-9-]{36}$/.test(requestId) ||
       typeof fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(fingerprint) ||
-      !Array.isArray(selection) || !selection.length || selection.length > shoppingLimits.items
-    : requestId !== undefined || fingerprint !== undefined || selection !== undefined) throw invalid();
+      !Array.isArray(selection) || !selection.length || selection.length > (consolidate ? 14 * recipeLimits.ingredients : shoppingLimits.items) ||
+      (consolidate !== undefined && typeof consolidate !== "boolean")
+    : requestId !== undefined || fingerprint !== undefined || selection !== undefined || consolidate !== undefined) throw invalid();
   const choices = Array.isArray(selection) ? selection.map((raw) => {
     const choice = fields(raw, ["id", "quantity", "unit", "category", "useCurrent", "useReference"]);
     if (typeof choice.id !== "string" || !/^\d{4}-\d{2}-\d{2}_(lunch|dinner):\d{1,2}$/.test(choice.id) ||
@@ -42,7 +45,7 @@ export async function importMenuShopping(db: Firestore, actor: { uid: string; em
   const nonce = confirm ? requestId as string : randomUUID();
   const group = db.collection("groups").doc(groupId);
   const items = group.collection("shoppingItems");
-  const payload = hash([week.start, fingerprint, choices.toSorted((a, b) => a.id.localeCompare(b.id))]);
+  const payload = hash([week.start, fingerprint, choices.toSorted((a, b) => a.id.localeCompare(b.id)), ...(consolidate ? [true] : [])]);
   return db.runTransaction(async (tx) => {
     const [parent, member] = await tx.getAll(group, group.collection("members").doc(actor.uid));
     if (!parent.exists || member.get("uid") !== actor.uid || !["owner", "admin", "member"].includes(member.get("role"))) {
@@ -65,9 +68,15 @@ export async function importMenuShopping(db: Firestore, actor: { uid: string; em
     const signature = hash([identity, week.start, meals.map(version), recipes.map(version)]);
     if (confirm && fingerprint !== signature) throw new ImportError(409, "menu-changed");
     const existing = await tx.get(items.limit(shoppingLimits.items));
-    const names = new Set(existing.docs.map((item) => item.get("name")).filter((name): name is string => typeof name === "string").map(searchName));
+    const existingItems = existing.docs.flatMap((item) => {
+      try {
+        const { name, quantity, unit } = shoppingDetails({ name: item.get("name"), quantity: item.get("quantity"), unit: item.get("unit") });
+        return [{ name, quantity, unit, purchased: item.get("purchased") === true }];
+      } catch { return []; }
+    });
+    const names = new Set(existingItems.map(({ name }) => normalizeIngredient(name)));
     const result: MenuPreview = { requestId: nonce, fingerprint: signature, week: week.start,
-      meals: 0, usable: 0, ignored: 0, review: 0, capacity: shoppingLimits.items - existing.size, origins: [] };
+      meals: 0, usable: 0, ignored: 0, review: 0, capacity: shoppingLimits.items - existing.size, origins: [], existing: [] };
     const candidates = new Map<string, { origin: MenuOrigin; recipeId: string; recipeRevision: string }>();
     for (const meal of meals) {
       if (!meal.exists) continue;
@@ -91,7 +100,7 @@ export async function importMenuShopping(db: Firestore, actor: { uid: string; em
           const id = meal.id + ":" + index;
           candidates.set(id, { origin, recipeId: recipe.id, recipeRevision: revision });
           return { id, mealId: meal.id, name: item.name, ...proposedQuantity(item.quantity, meal.get("servings"), current.portions),
-            unit: item.unit === null ? null : ingredientToShoppingUnit[item.unit], category: "other", duplicate: names.has(searchName(item.name)) };
+            unit: item.unit === null ? null : ingredientToShoppingUnit[item.unit], category: "other", duplicate: names.has(normalizeIngredient(item.name)) };
         });
       } catch { origin.issue = "invalid"; }
       result.origins.push(origin);
@@ -99,16 +108,29 @@ export async function importMenuShopping(db: Firestore, actor: { uid: string; em
       if (origin.ingredients.length) result.usable++;
       else if (!origin.issue) result.ignored++;
     }
-    if (!confirm) return result;
-    if (choices.length > result.capacity) throw new ImportError(409, "shopping-limit");
-    const additions = choices.map((choice) => {
+    if (!confirm) {
+      const proposedNames = new Set(result.origins.flatMap(({ ingredients }) => ingredients.map(({ name }) => normalizeIngredient(name))));
+      return { ...result, existing: existingItems.filter(({ name }) => proposedNames.has(normalizeIngredient(name))) };
+    }
+    const selected = choices.map((choice) => {
       const candidate = candidates.get(choice.id);
       const proposal = candidate?.origin.ingredients.find((item) => item.id === choice.id);
       if (!candidate || !proposal || ((candidate.origin.versionChanged || candidate.origin.archived) && !choice.useCurrent) ||
           (proposal.needsReference && !choice.useReference) || (proposal.invalid && choice.quantity === null)) throw invalid();
       const details = shoppingDetails({ name: proposal.name, quantity: choice.quantity, category: choice.category, unit: choice.unit });
-      return { ...details, provenance: { week: week.start, mealId: proposal.mealId, recipeId: candidate.recipeId,
+      return { ...details, id: choice.id, contribution: { mealId: proposal.mealId, recipeId: candidate.recipeId,
         recipeRevision: candidate.recipeRevision, mealTitle: candidate.origin.title, quantity: details.quantity } };
+    });
+    const groups = consolidateShopping(selected, consolidate === true);
+    if (groups.length > result.capacity) throw new ImportError(409, "shopping-limit");
+    const additions = groups.map(({ members, invalid: invalidTotal, name, category, unit, quantity }) => {
+      if (invalidTotal) throw new ImportError(400, "consolidation-quantity");
+      const provenance: ShoppingProvenance = members.length === 1 ? { week: week.start, ...members[0].contribution }
+        : { week: week.start, quantity: quantity!, contributions: members.map((item) => ({
+          ...item.contribution, ingredientIndex: Number(item.id.split(":")[1]), unit: item.unit,
+        })) };
+      if (Buffer.byteLength(JSON.stringify(provenance)) > 262144) throw new ImportError(400, "consolidation-size");
+      return { ...shoppingDetails({ name, category, unit, quantity }), provenance };
     });
     const now = FieldValue.serverTimestamp();
     for (const addition of additions) {

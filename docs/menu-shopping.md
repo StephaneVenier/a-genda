@@ -12,7 +12,18 @@ les portions de référence actuelles. Si l'une des deux valeurs manque,
 l'utilisateur doit accepter la quantité de référence. Une quantité absente
 reste vide ; une valeur hors des limites Courses doit être corrigée. Les
 unités sont mappées sans conversion. La catégorie initiale est Autre.
-Un nom identique après normalisation est signalé, sans fusion ni modification.
+Un nom identique après normalisation est signalé, avec les quantités,
+unités et statuts connus. Les articles déjà présents ne sont jamais modifiés.
+
+Le regroupement facultatif porte uniquement sur les contributions sélectionnées
+ayant le même nom normalisé (casse et accents ignorés, espaces répétés réduits)
+et la même
+catégorie. Les quantités inconnues et les unités absentes ou « Autre » restent
+séparées. Les unités identiques peuvent s'additionner ; les seules conversions
+sont g/kg et ml/L (l'unité la plus grande est utilisée quand elle est présente).
+La somme est calculée en décimal exact à partir des nombres confirmés ; si elle
+sort des limites ou ne peut pas être stockée sans arrondi, l'import est refusé.
+La capacité est calculée sur le nombre d'articles après regroupement.
 
 L'aperçu inclut une empreinte liée à l'utilisateur, au groupe, à la semaine et
 aux versions des documents. La confirmation relit les mêmes sources dans
@@ -20,6 +31,10 @@ une transaction, contrôle les choix et la capacité restante (200 articles),
 et refuse le lot entier si les sources ont changé. Les écritures créent
 des articles non achetés avec `source: menu` et une provenance minimale :
 semaine, repas, fiche, révision, intitulé historique et quantité confirmée.
+Un article regroupé conserve la semaine, le total et un tableau des contributions
+(repas, fiche, révision, intitulé, index, quantité et unité). Au plus 560
+contributions par aperçu (14 repas de 40 ingrédients), et 256 Kio de provenance
+JSON par article. Les anciens formats de provenance restent compatibles.
 Les modifications ultérieures des articles ne réécrivent pas cette provenance.
 
 Un reçu serveur `shoppingImportReceipts` est enregistré dans la même

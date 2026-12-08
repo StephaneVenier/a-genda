@@ -22,9 +22,15 @@ export type ShoppingDetails = {
   name: string; quantity: number | null; unit: keyof typeof shoppingUnits | null;
   category: keyof typeof shoppingCategories; notes: string;
 };
+export type MenuContribution = { mealId: string; recipeId: string; recipeRevision: string; mealTitle: string; quantity: number | null };
+export type ShoppingProvenance = ({ week: string } & MenuContribution) | {
+  week: string;
+  quantity: number;
+  contributions: (MenuContribution & { ingredientIndex: number; unit: ShoppingDetails["unit"] })[];
+};
 export type ShoppingItem = ShoppingDetails & {
   id: string; purchased: boolean; source: "manual" | "menu"; revision: string; detailsRevision: string;
-  provenance?: { week: string; mealId: string; recipeId: string; recipeRevision: string; mealTitle: string; quantity: number | null };
+  provenance?: ShoppingProvenance;
   createdBy: string; updatedBy: string; createdAt: Timestamp; updatedAt: Timestamp;
   purchasedBy: string | null; purchasedAt: Timestamp | null;
 };

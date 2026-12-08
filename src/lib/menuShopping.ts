@@ -20,4 +20,6 @@ export type MenuProposal = Pick<ShoppingDetails, "name" | "quantity" | "unit" | 
 export type MenuOrigin = { id: string; title: string; recipeName: string | null; versionChanged: boolean; archived: boolean;
   issue: "missing" | "invalid" | null; ingredients: MenuProposal[] };
 export type MenuPreview = { requestId: string; fingerprint: string; week: string; meals: number; usable: number; ignored: number;
-  review: number; capacity: number; origins: MenuOrigin[] };
+  review: number; capacity: number; origins: MenuOrigin[];
+  existing: { name: string; quantity: number | null; unit: ShoppingDetails["unit"]; purchased: boolean }[];
+};
